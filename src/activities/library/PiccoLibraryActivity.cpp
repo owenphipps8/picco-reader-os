@@ -1,0 +1,378 @@
+#include "PiccoLibraryActivity.h"
+
+#include <Epub.h>
+#include <FsHelpers.h>
+#include <GfxRenderer.h>
+#include <HalDisplay.h>
+#include <HalStorage.h>
+#include <I18n.h>
+#include <LibraryBuilder.h>
+#include <Logging.h>
+#include <Memory.h>
+#include <Xtc.h>
+
+#include <algorithm>
+
+#include "CrossPointSettings.h"
+#include "HapticFeedback.h"
+#include "MappedInputManager.h"
+#include "activities/RenderLock.h"
+#include "components/UITheme.h"
+#include "components/themes/picco/PiccoTheme.h"
+#include "util/BookProgress.h"
+#include "util/SeriesStore.h"
+
+namespace {
+constexpr const char* CACHE_ROOT = "/.crosspoint";
+constexpr uint16_t NO_ROW = 0xFFFF;
+}  // namespace
+
+PiccoLibraryActivity::PiccoLibraryActivity(GfxRenderer& renderer, MappedInputManager& mappedInput)
+    : Activity("Library", renderer, mappedInput) {}
+
+bool PiccoLibraryActivity::rebuildIndexIfNeeded() {
+  // Rebuild when the index is missing, invalid, or was built with the other metadata mode, as the list Library does.
+  const bool readMetadata = SETTINGS.libraryUseMetadata != 0;
+  const bool rebuildNeeded = library::isLibraryIndexDirty() || !index.open(library::libraryIndexPath()) ||
+                             index.header().metadataEnabled != readMetadata;
+  if (!rebuildNeeded) return true;
+  index.close();
+  GUI.drawPopup(renderer, tr(STR_LIBRARY_REBUILDING));
+  library::BuildStats stats;
+  if (!library::buildLibraryIndex("/", stats, readMetadata)) {
+    LOG_ERR("LIB", "index build failed");
+    return false;
+  }
+  if (!index.open(library::libraryIndexPath())) {
+    LOG_ERR("LIB", "cannot open library index");
+    return false;
+  }
+  return true;
+}
+
+void PiccoLibraryActivity::onEnter() {
+  // One lock across the base lifecycle and the data phase: the render task must not read the index before it is open.
+  RenderLock lock(*this);
+  Activity::onEnter();
+  rebuildIndexIfNeeded();
+  // Entered while Confirm was still held (from the Home menu): ignore its release or row 0 would open.
+  lockNextConfirmRelease = mappedInput.isPressed(MappedInputManager::Button::Confirm);
+  requestUpdate(true);
+}
+
+void PiccoLibraryActivity::onExit() {
+  index.close();
+  Activity::onExit();
+}
+
+int PiccoLibraryActivity::visibleCount() const {
+  if (activeTab == ALL_TAB) return bookCount();
+  if (activeTab == UNREAD_TAB) return static_cast<int>(unreadRows.size());
+  if (activeTab == SERIES_TAB) return static_cast<int>(groups.tiles.size());
+  return 0;
+}
+
+const series::Tile* PiccoLibraryActivity::tileAt(const int position) const {
+  if (activeTab != SERIES_TAB || position < 0 || position >= static_cast<int>(groups.tiles.size())) return nullptr;
+  return &groups.tiles[static_cast<size_t>(position)];
+}
+
+int PiccoLibraryActivity::rowAt(const int position) const {
+  if (activeTab == SERIES_TAB) {
+    const series::Tile* tile = tileAt(position);
+    return tile != nullptr ? tile->row : -1;
+  }
+  if (activeTab == UNREAD_TAB) {
+    return position >= 0 && position < static_cast<int>(unreadRows.size()) ? unreadRows[position] : -1;
+  }
+  return position;
+}
+
+void PiccoLibraryActivity::buildUnreadRows() {
+  unreadRows.clear();
+  unreadBuilt = true;
+  const int total = bookCount();
+  if (total == 0) return;
+  const Rect popup = GUI.drawPopup(renderer, tr(STR_PICCO_CHECKING_BOOKS));
+  GUI.fillPopupProgress(renderer, popup, 0);
+  unreadRows.reserve(total);
+  std::string title;
+  std::string path;
+  int lastPercent = 0;
+  for (int row = 0; row < total; ++row) {
+    if (readBook(row, title, path) && !path.empty() && !hasReadingStarted(path)) {
+      unreadRows.push_back(static_cast<uint16_t>(row));
+    }
+    const int percent = (row + 1) * 100 / total;
+    if (percent >= lastPercent + 10) {
+      GUI.fillPopupProgress(renderer, popup, percent);
+      lastPercent = percent;
+    }
+  }
+}
+
+void PiccoLibraryActivity::buildSeries() {
+  groups = series::Groups{};
+  seriesBuilt = true;
+  finishedBySeries.clear();
+  const int total = bookCount();
+  if (total == 0) return;
+  const Rect popup = GUI.drawPopup(renderer, tr(STR_PICCO_READING_SERIES));
+  GUI.fillPopupProgress(renderer, popup, 0);
+  std::vector<series::Entry> entries;
+  const bool saved = SeriesStore::refresh(index, entries, [this, &popup](const int percent) {
+    GUI.fillPopupProgress(renderer, popup, percent);
+  });
+  if (!saved) LOG_ERR("LIB", "series.bin not saved; grouping from memory");
+  std::vector<series::Book> books;
+  SeriesStore::collectBooks(index, sortOrder, books);
+  groups = series::buildGroups(entries, books);
+  series::keepStacksOnly(groups);  // the Series tab lists only series of two or more books
+  finishedBySeries.assign(groups.names.size(), -1);
+}
+
+int PiccoLibraryActivity::finishedBooksIn(const int32_t seriesId) {
+  if (seriesId < 0 || static_cast<size_t>(seriesId) >= finishedBySeries.size()) return 0;
+  int16_t& cached = finishedBySeries[static_cast<size_t>(seriesId)];
+  if (cached >= 0) return cached;
+  size_t first = 0;
+  size_t last = 0;
+  groups.memberRange(seriesId, first, last);
+  int finished = 0;
+  std::string title;
+  std::string path;
+  for (size_t i = first; i < last; ++i) {
+    if (readBook(groups.members[i].row, title, path) && !path.empty() && loadBookProgress(path) >= 100) ++finished;
+  }
+  cached = static_cast<int16_t>(finished);
+  return finished;
+}
+
+int PiccoLibraryActivity::pageCount() const {
+  const int count = visibleCount();
+  return std::max(1, (count + PiccoLibrary::kPageSize - 1) / PiccoLibrary::kPageSize);
+}
+
+int PiccoLibraryActivity::cellsOnPage() const {
+  if (!isListTab()) return 0;
+  const int remaining = visibleCount() - currentPage() * PiccoLibrary::kPageSize;
+  return std::max(0, std::min(PiccoLibrary::kPageSize, remaining));
+}
+
+void PiccoLibraryActivity::moveSelection(const int delta) {
+  if (!isListTab() || visibleCount() == 0) return;
+  selected = delta > 0 ? ButtonNavigator::nextIndex(selected, visibleCount())
+                       : ButtonNavigator::previousIndex(selected, visibleCount());
+  requestUpdate();
+}
+
+void PiccoLibraryActivity::goToPage(const int page) {
+  if (!isListTab() || visibleCount() == 0) return;
+  const int target = std::max(0, std::min(page, pageCount() - 1));
+  if (target == currentPage()) return;
+  // Keep the same cell position on the new page where it exists, otherwise the last book.
+  const int position = selected % PiccoLibrary::kPageSize;
+  selected = std::min(target * PiccoLibrary::kPageSize + position, visibleCount() - 1);
+  requestUpdate();
+}
+
+void PiccoLibraryActivity::selectTab(const int tab) {
+  if (tab < 0 || tab >= PiccoLibrary::kTabCount || tab == activeTab) return;
+  activeTab = tab;
+  selected = 0;
+  unreadBuilt = false;
+  requestUpdate();
+}
+
+bool PiccoLibraryActivity::readBook(const int row, std::string& title, std::string& path) {
+  title.clear();
+  path.clear();
+  const uint16_t ordinal = index.ordinalForRow(sortOrder, static_cast<uint16_t>(row));
+  if (ordinal == NO_ROW) return false;
+  library::ClixRecord record{};
+  if (!index.readRecord(ordinal, record)) return false;
+  if (!index.readTitle(record, title) || title.empty()) index.readName(record, title);
+  if (title.empty()) title = tr(STR_LIBRARY_UNKNOWN_TITLE);
+  return index.readPath(record, path) && !path.empty();
+}
+
+void PiccoLibraryActivity::openBookAt(const int row) {
+  const series::Tile* tile = tileAt(row);
+  if (tile != nullptr && tile->seriesId >= 0) {
+    // The expanded series view is the next step; say so instead of opening the wrong book.
+    {
+      RenderLock lock(*this);
+      GUI.drawPopup(renderer, tr(STR_PICCO_SERIES_VIEW_SOON));
+    }
+    delay(900);
+    requestUpdate();
+    return;
+  }
+  std::string title;
+  std::string path;
+  {
+    RenderLock lock(*this);
+    if (!readBook(rowAt(row), title, path)) return;
+  }
+  haptic_feedback::touchAction();
+  index.close();
+  onSelectBook(path);
+}
+
+std::string PiccoLibraryActivity::thumbFor(const std::string& bookPath, const bool generate, const int height) {
+  if (FsHelpers::hasReflowableBookExtension(bookPath)) {
+    // EPUB parsers exceed the stack budget; keep them on the heap.
+    auto epub = makeUniqueNoThrow<Epub>(bookPath, CACHE_ROOT);
+    if (!epub) {
+      LOG_ERR("LIB", "OOM: cover EPUB");
+      return {};
+    }
+    std::string thumb = epub->getThumbBmpPath(height);
+    if (Storage.exists(thumb.c_str())) return thumb;
+    return generate && epub->generateThumbBmpFromSource(height) ? thumb : std::string{};
+  }
+  if (FsHelpers::hasXtcExtension(bookPath)) {
+    auto xtc = makeUniqueNoThrow<Xtc>(bookPath, CACHE_ROOT);
+    if (!xtc) {
+      LOG_ERR("LIB", "OOM: cover XTC");
+      return {};
+    }
+    std::string thumb = xtc->getThumbBmpPath(height);
+    if (Storage.exists(thumb.c_str())) return thumb;
+    return generate && xtc->load() && xtc->generateThumbBmp(height) ? thumb : std::string{};
+  }
+  return {};
+}
+
+void PiccoLibraryActivity::loop() {
+  buttonNavigator.onNext([this] { moveSelection(+1); });
+  buttonNavigator.onPrevious([this] { moveSelection(-1); });
+
+  // Covers the Back button, the back swipe, and a tap on the header's back link (recorded by the Picco header).
+  if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
+    onGoHome();
+    return;
+  }
+
+  const auto swipe = mappedInput.wasSwipe();
+  if (swipe == MappedInputManager::SwipeDir::Left) {
+    goToPage(currentPage() + 1);
+    return;
+  }
+  if (swipe == MappedInputManager::SwipeDir::Right) {
+    goToPage(currentPage() - 1);
+    return;
+  }
+
+  int x = 0;
+  int y = 0;
+  if (mappedInput.wasScreenTapped(x, y)) {
+    const int tab = PiccoLibrary::tabAt(renderer, x, y);
+    if (tab >= 0) {
+      haptic_feedback::touchAction();
+      selectTab(tab);
+      return;
+    }
+    const auto footer = PiccoLibrary::footerAt(x, y);
+    if (footer != PiccoLibrary::FooterHit::None) {
+      haptic_feedback::touchAction();
+      goToPage(currentPage() + (footer == PiccoLibrary::FooterHit::Next ? 1 : -1));
+      return;
+    }
+    const int cell = PiccoLibrary::cellAt(x, y, cellsOnPage());
+    if (cell >= 0) {
+      selected = currentPage() * PiccoLibrary::kPageSize + cell;
+      openBookAt(selected);
+      return;
+    }
+  }
+
+  if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
+    if (lockNextConfirmRelease) {
+      lockNextConfirmRelease = false;
+      return;
+    }
+    if (isListTab() && visibleCount() > 0) openBookAt(selected);
+  }
+}
+
+void PiccoLibraryActivity::render(RenderLock&&) {
+  // Cells for the visible page: text and progress first, then any missing cover thumbnails (with a popup), so the
+  // page paints once instead of once per cover.
+  std::vector<PiccoLibrary::Cell> cells;
+  std::vector<std::string> paths;
+  std::vector<int> rows;
+  std::vector<int> heights;  // thumb height per cell: stack covers are smaller than plain ones
+  const char* message = nullptr;
+  if (activeTab == UNREAD_TAB && index.isOpen() && !unreadBuilt) buildUnreadRows();
+  if (activeTab == SERIES_TAB && index.isOpen() && !seriesBuilt) buildSeries();
+  if (!isListTab()) {
+    message = tr(STR_PICCO_TAB_SOON);
+  } else if (!index.isOpen() || bookCount() == 0) {
+    message = tr(STR_LIBRARY_EMPTY);
+  } else if (visibleCount() == 0) {
+    message = activeTab == SERIES_TAB ? tr(STR_PICCO_NO_SERIES) : tr(STR_PICCO_NO_UNREAD);
+  } else {
+    const int first = currentPage() * PiccoLibrary::kPageSize;
+    const int count = cellsOnPage();
+    cells.reserve(count);
+    for (int i = 0; i < count; ++i) {
+      PiccoLibrary::Cell cell;
+      std::string path;
+      const series::Tile* tile = tileAt(first + i);
+      const bool stack = tile != nullptr && tile->seriesId >= 0;
+      if (!readBook(rowAt(first + i), cell.title, path)) cell.title = tr(STR_LIBRARY_UNKNOWN_TITLE);
+      int height = PiccoLibrary::kCoverHeight;
+      if (stack) {
+        // The stack shows its first book's cover, named and counted as the series, with the share of books finished.
+        cell.title = groups.names[static_cast<size_t>(tile->seriesId)];
+        cell.stackCount = tile->count;
+        cell.progress = finishedBooksIn(tile->seriesId) * 100 / std::max<int>(1, tile->count);
+        height = PiccoLibrary::kStackHeight;
+      } else {
+        cell.progress = path.empty() ? -1 : loadBookProgress(path);
+      }
+      cell.thumbPath = path.empty() ? std::string{} : thumbFor(path, false, height);
+      cells.push_back(std::move(cell));
+      paths.push_back(std::move(path));
+      rows.push_back(rowAt(first + i));
+      heights.push_back(height);
+    }
+
+    std::vector<int> missing;
+    for (int i = 0; i < count; ++i) {
+      const uint32_t key = static_cast<uint32_t>(rows[i]) | (static_cast<uint32_t>(heights[i]) << 16);
+      const bool failedBefore = std::find(noCoverRows.begin(), noCoverRows.end(), key) != noCoverRows.end();
+      if (cells[i].thumbPath.empty() && !paths[i].empty() && !failedBefore) missing.push_back(i);
+    }
+    if (!missing.empty()) {
+      const Rect popup = GUI.drawPopup(renderer, tr(STR_LOADING_POPUP));
+      GUI.fillPopupProgress(renderer, popup, 0);
+      int done = 0;
+      for (const int i : missing) {
+        cells[i].thumbPath = thumbFor(paths[i], true, heights[i]);
+        if (cells[i].thumbPath.empty()) {
+          noCoverRows.push_back(static_cast<uint32_t>(rows[i]) | (static_cast<uint32_t>(heights[i]) << 16));
+        }
+        ++done;
+        GUI.fillPopupProgress(renderer, popup, done * 100 / static_cast<int>(missing.size()));
+      }
+    }
+  }
+
+  renderer.clearScreen();
+  GUI.drawHeader(renderer, Rect{0, UITheme::getInstance().getMetrics().topPadding, renderer.getScreenWidth(),
+                                PiccoMetrics::values.headerHeight},
+                 tr(STR_LIBRARY), nullptr, true);
+
+  PiccoLibrary::View view;
+  view.activeTab = activeTab;
+  view.cells = &cells;
+  view.selected = message == nullptr ? selected % PiccoLibrary::kPageSize : -1;
+  view.page = isListTab() ? currentPage() : 0;
+  view.pageCount = isListTab() ? pageCount() : 1;
+  view.message = message;
+  PiccoLibrary::draw(renderer, view);
+
+  renderer.displayBuffer(HalDisplay::FAST_REFRESH);
+}

@@ -57,3 +57,29 @@ int loadBookProgress(const std::string& path) {
   }
   return -1;
 }
+
+bool hasReadingStarted(const std::string& path) {
+  uint8_t data[10]{};
+  if (FsHelpers::hasReflowableBookExtension(path)) {
+    auto epub = makeUniqueNoThrow<Epub>(path, "/.crosspoint");
+    if (!epub) return false;
+    HalFile file;
+    if (!Storage.openFileForRead("LIB", epub->getCachePath() + "/progress.bin", file)) return false;
+    const int size = file.read(data, sizeof(data));
+    file.close();
+    if (size != 4 && size != 6 && size != 10) return false;
+    const int spine = data[0] | (data[1] << 8);
+    const int page = data[2] | (data[3] << 8);
+    return spine > 0 || (page != 0 && page != UINT16_MAX);
+  }
+  if (FsHelpers::hasXtcExtension(path)) {
+    auto xtc = makeUniqueNoThrow<Xtc>(path, "/.crosspoint");
+    if (!xtc) return false;
+    HalFile file;
+    if (!Storage.openFileForRead("LIB", xtc->getCachePath() + "/progress.bin", file) || file.read(data, 4) != 4)
+      return false;
+    file.close();
+    return readLe32(data) > 0;
+  }
+  return false;
+}

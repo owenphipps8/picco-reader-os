@@ -25,6 +25,7 @@
 #include "home/FileBrowserActivity.h"
 #include "home/HomeActivity.h"
 #include "library/LibraryListActivity.h"
+#include "library/PiccoLibraryActivity.h"
 #include "network/CrossPointWebServerActivity.h"
 #include "network/UsbDriveActivity.h"
 #include "plugins/PluginCatalogActivity.h"
@@ -315,7 +316,13 @@ void ActivityManager::goToFileBrowser(std::string path) {
 }
 
 void ActivityManager::goToLibrary() {
-  auto activity = makeUniqueNoThrow<LibraryListActivity>(renderer, mappedInput);
+  // The Picco theme has its own grid Library; every other theme keeps the list.
+  std::unique_ptr<Activity> activity;
+  if (SETTINGS.uiTheme == CrossPointSettings::PICCO) {
+    activity = makeUniqueNoThrow<PiccoLibraryActivity>(renderer, mappedInput);
+  } else {
+    activity = makeUniqueNoThrow<LibraryListActivity>(renderer, mappedInput);
+  }
   if (!activity) {
     LOG_ERR("ACT", "OOM: library activity");
     return;
