@@ -14,6 +14,8 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstring>
+#include <new>
+#include <vector>
 
 #include "LibraryIndexFile.h"
 #include "LibraryText.h"
@@ -1108,6 +1110,75 @@ bool isLibraryBookFile(const std::string_view path) {
   }
   return FsHelpers::checkFileExtension(path, ".epub") || FsHelpers::checkFileExtension(path, ".txt") ||
          FsHelpers::checkFileExtension(path, ".md") || FsHelpers::hasXtcExtension(path);
+}
+
+namespace {
+constexpr char FINGERPRINT_PATH[] = "/.crosspoint/library.fp";
+
+void scanFingerprintDir(CardFingerprint& fp, const std::string& path, const int depth, char* nameBuf,
+                        uint32_t& serviceUnits) {
+  if (depth > LIBRARY_MAX_DEPTH || fp.count >= CLIX_MAX_RECORDS || isLibrarySkipped(path)) return;
+  HalFile dir = Storage.open(path.c_str());
+  if (!dir || !dir.isDirectory()) {
+    if (dir) dir.close();
+    return;
+  }
+  dir.rewindDirectory();
+  std::vector<std::string> subfolders;
+  for (HalFile entry = dir.openNextFile(); entry; entry = dir.openNextFile()) {
+    serviceBuilder(serviceUnits);
+    nameBuf[0] = '\0';
+    entry.getName(nameBuf, NAME_BUF_SIZE);
+    const bool isDir = entry.isDirectory();
+    const uint32_t size = isDir ? 0 : static_cast<uint32_t>(entry.fileSize());
+    const uint32_t modificationTime = isDir ? 0 : entry.modificationTime();
+    entry.close();
+    if (nameBuf[0] == '\0' || isHiddenOrSidecar(nameBuf)) continue;
+    if (isDir) {
+      subfolders.emplace_back(nameBuf);
+      continue;
+    }
+    if (size == 0 || !isLibraryBookFile(nameBuf)) continue;
+    const std::string full = joinLibraryPath(path, nameBuf);
+    fp.add(full.data(), full.size(), size, modificationTime);
+    if (fp.count >= CLIX_MAX_RECORDS) break;
+  }
+  dir.close();
+  // Folders are visited after the directory is closed so only one directory is ever open.
+  for (const std::string& name : subfolders) {
+    scanFingerprintDir(fp, joinLibraryPath(path, name), depth + 1, nameBuf, serviceUnits);
+  }
+}
+}  // namespace
+
+bool scanCardFingerprint(CardFingerprint& out) {
+  out = CardFingerprint{};
+  char* const nameBuf = new (std::nothrow) char[NAME_BUF_SIZE];
+  if (nameBuf == nullptr) return false;
+  uint32_t serviceUnits = 0;
+  scanFingerprintDir(out, "/", 0, nameBuf, serviceUnits);
+  delete[] nameBuf;
+  return true;
+}
+
+bool loadSavedFingerprint(CardFingerprint& out) {
+  HalFile file;
+  if (!Storage.openFileForRead("LIBIDX", FINGERPRINT_PATH, file)) return false;
+  uint8_t bytes[kFingerprintBytes];
+  const bool ok = file.read(bytes, sizeof(bytes)) == static_cast<int>(sizeof(bytes)) && parseFingerprint(bytes, out);
+  file.close();
+  return ok;
+}
+
+bool saveFingerprint(const CardFingerprint& fp) {
+  if (!Storage.exists(CACHE_DIR) && !Storage.mkdir(CACHE_DIR)) return false;
+  HalFile file;
+  if (!Storage.openFileForWrite("LIBIDX", FINGERPRINT_PATH, file)) return false;
+  uint8_t bytes[kFingerprintBytes];
+  serializeFingerprint(fp, bytes);
+  const bool ok = file.write(bytes, sizeof(bytes)) == sizeof(bytes);
+  file.close();
+  return ok;
 }
 
 bool markLibraryIndexDirty() {

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "LibraryFingerprint.h"
+
 // Builds the CLX1 index by walking the SD card once.
 //
 // The walk derives filename fallbacks and can read title and author metadata from
@@ -70,6 +72,13 @@ bool buildLibraryIndex(const char* rootPath, BuildStats& stats, bool readMetadat
 
 // Live index path, shared by the builder and activity.
 const char* libraryIndexPath();
+
+// Walks the card the way the index build does (same folders, names and extensions) without reading any book, and
+// summarises the files found. Cheap enough to run each time the Library opens.
+bool scanCardFingerprint(CardFingerprint& out);
+// The fingerprint saved by the last Library check, if any.
+bool loadSavedFingerprint(CardFingerprint& out);
+bool saveFingerprint(const CardFingerprint& fp);
 
 // A successful book transfer marks the retained index stale. The next Library
 // entry rebuilds it through the normal reconciliation path.

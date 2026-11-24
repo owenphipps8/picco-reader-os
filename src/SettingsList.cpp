@@ -237,6 +237,8 @@ void forEachBaseSetting(SettingVisitor visit, void* context) {
   emit(SettingInfo::Value(StrId::STR_WARMTH, &CrossPointSettings::frontlightWarmth, {0, 100, 5}, "frontlightWarmth"));
 #endif
   emit(SettingInfo::Toggle(StrId::STR_FRONTLIGHT, &CrossPointSettings::frontlightOn, "frontlightOn"));
+  // Picco Library sort order: persisted, hidden from the Settings screen (the Library menu owns it).
+  emit(SettingInfo::Value(StrId::STR_PICCO_SORT_BY, &CrossPointSettings::piccoLibrarySort, {0, 5, 1}, "piccoLibrarySort"));
 
   // --- KOReader Sync (web-only, uses KOReaderCredentialStore) ---
   emit(SettingInfo::DynamicString(

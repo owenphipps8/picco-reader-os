@@ -1,5 +1,6 @@
 #include "PiccoLibraryActivity.h"
 
+#include <Arduino.h>
 #include <Epub.h>
 #include <FsHelpers.h>
 #include <GfxRenderer.h>
@@ -18,9 +19,19 @@
 #include "MappedInputManager.h"
 #include "activities/RenderLock.h"
 #include "components/UITheme.h"
+#include "components/themes/picco/PiccoSortMenu.h"
 #include "components/themes/picco/PiccoTheme.h"
+#include "PiccoSeriesActivity.h"
 #include "util/BookProgress.h"
 #include "util/SeriesStore.h"
+
+static_assert(static_cast<uint8_t>(library::SortOrder::RecentAsc) == 0 &&
+                  static_cast<uint8_t>(library::SortOrder::RecentDesc) == 1 &&
+                  static_cast<uint8_t>(library::SortOrder::TitleAsc) == 2 &&
+                  static_cast<uint8_t>(library::SortOrder::TitleDesc) == 3 &&
+                  static_cast<uint8_t>(library::SortOrder::AuthorAsc) == 4 &&
+                  static_cast<uint8_t>(library::SortOrder::AuthorDesc) == 5,
+              "the saved sort setting is the numeric value of library::SortOrder");
 
 namespace {
 constexpr const char* CACHE_ROOT = "/.crosspoint";
@@ -32,8 +43,15 @@ PiccoLibraryActivity::PiccoLibraryActivity(GfxRenderer& renderer, MappedInputMan
 
 bool PiccoLibraryActivity::rebuildIndexIfNeeded() {
   // Rebuild when the index is missing, invalid, or was built with the other metadata mode, as the list Library does.
+  // Also when the books on the card differ from the last check: copying books from a computer never marks the index
+  // stale. The scan reads directory entries only, so it is cheap. It runs before the rebuild, so a change made while
+  // the rebuild runs is caught on the next visit.
   const bool readMetadata = SETTINGS.libraryUseMetadata != 0;
-  const bool rebuildNeeded = library::isLibraryIndexDirty() || !index.open(library::libraryIndexPath()) ||
+  library::CardFingerprint now;
+  const bool scanned = library::scanCardFingerprint(now);
+  library::CardFingerprint saved;
+  const bool cardChanged = scanned && (!library::loadSavedFingerprint(saved) || saved != now);
+  const bool rebuildNeeded = cardChanged || library::isLibraryIndexDirty() || !index.open(library::libraryIndexPath()) ||
                              index.header().metadataEnabled != readMetadata;
   if (!rebuildNeeded) return true;
   index.close();
@@ -43,6 +61,7 @@ bool PiccoLibraryActivity::rebuildIndexIfNeeded() {
     LOG_ERR("LIB", "index build failed");
     return false;
   }
+  if (scanned && !library::saveFingerprint(now)) LOG_ERR("LIB", "card fingerprint not saved");
   if (!index.open(library::libraryIndexPath())) {
     LOG_ERR("LIB", "cannot open library index");
     return false;
@@ -54,10 +73,105 @@ void PiccoLibraryActivity::onEnter() {
   // One lock across the base lifecycle and the data phase: the render task must not read the index before it is open.
   RenderLock lock(*this);
   Activity::onEnter();
+  sortOrder = static_cast<library::SortOrder>(library::sanitizeSortSetting(SETTINGS.piccoLibrarySort));
   rebuildIndexIfNeeded();
   // Entered while Confirm was still held (from the Home menu): ignore its release or row 0 would open.
   lockNextConfirmRelease = mappedInput.isPressed(MappedInputManager::Button::Confirm);
   requestUpdate(true);
+}
+
+void PiccoLibraryActivity::resetDerivedLists() {
+  // Rows are positions in the sort order, so everything keyed by row is stale after a re-sort or a rebuild.
+  selected = 0;
+  unreadBuilt = false;
+  unreadRows.clear();
+  seriesBuilt = false;
+  groups = series::Groups{};
+  finishedBySeries.clear();
+  noCoverRows.clear();
+}
+
+void PiccoLibraryActivity::openMenu() {
+  menuOpen = true;
+  menuSelected = static_cast<int>(library::sortKeyOf(static_cast<uint8_t>(sortOrder)));
+  haptic_feedback::touchAction();
+  requestUpdate();
+}
+
+void PiccoLibraryActivity::closeMenu() {
+  menuOpen = false;
+  requestUpdate();
+}
+
+void PiccoLibraryActivity::applySort(const uint8_t setting) {
+  {
+    RenderLock lock(*this);
+    sortOrder = static_cast<library::SortOrder>(library::sanitizeSortSetting(setting));
+    SETTINGS.piccoLibrarySort = static_cast<uint8_t>(sortOrder);
+    resetDerivedLists();
+  }
+  // Saved after the render lock is released: the write goes to the SD card.
+  if (!SETTINGS.saveToFile()) LOG_ERR("LIB", "sort setting not saved");
+}
+
+void PiccoLibraryActivity::refreshLibrary() {
+  RenderLock lock(*this);
+  index.close();
+  GUI.drawPopup(renderer, tr(STR_LIBRARY_REBUILDING));
+  library::CardFingerprint now;
+  const bool scanned = library::scanCardFingerprint(now);
+  library::BuildStats stats;
+  const bool built = library::buildLibraryIndex("/", stats, SETTINGS.libraryUseMetadata != 0);
+  if (built && scanned) library::saveFingerprint(now);
+  const bool opened = built && index.open(library::libraryIndexPath());
+  resetDerivedLists();
+  GUI.drawPopup(renderer, opened ? tr(STR_LIBRARY_REBUILD_DONE) : tr(STR_LIBRARY_REBUILD_FAILED));
+  delay(800);
+}
+
+void PiccoLibraryActivity::activateMenuItem(const int item) {
+  haptic_feedback::touchAction();
+  switch (item) {
+    case PiccoSortMenu::ItemTitle:
+    case PiccoSortMenu::ItemAuthor:
+    case PiccoSortMenu::ItemRecent:
+      menuOpen = false;
+      applySort(library::sortSettingAfterTap(static_cast<uint8_t>(sortOrder), static_cast<library::SortKey>(item)));
+      requestUpdate(true);
+      return;
+    case PiccoSortMenu::ItemRefresh:
+      menuOpen = false;
+      refreshLibrary();
+      requestUpdate(true);
+      return;
+    default:
+      closeMenu();
+      return;
+  }
+}
+
+void PiccoLibraryActivity::handleMenuInput() {
+  buttonNavigator.onNext([this] {
+    menuSelected = (menuSelected + 1) % PiccoSortMenu::ItemCount;
+    requestUpdate();
+  });
+  buttonNavigator.onPrevious([this] {
+    menuSelected = (menuSelected + PiccoSortMenu::ItemCount - 1) % PiccoSortMenu::ItemCount;
+    requestUpdate();
+  });
+  if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
+    closeMenu();
+    return;
+  }
+  int x = 0;
+  int y = 0;
+  if (mappedInput.wasScreenTapped(x, y)) {
+    const int item = PiccoSortMenu::itemAt(x, y);
+    if (item == PiccoSortMenu::kOutsideCard) closeMenu();
+    else if (item >= 0) activateMenuItem(item);
+    return;
+  }
+  if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) activateMenuItem(menuSelected);
 }
 
 void PiccoLibraryActivity::onExit() {
@@ -131,6 +245,33 @@ void PiccoLibraryActivity::buildSeries() {
   finishedBySeries.assign(groups.names.size(), -1);
 }
 
+void PiccoLibraryActivity::openStack(const series::Tile& tile) {
+  std::vector<series::SeriesBook> members;
+  {
+    // The index is read under the lock: the render task must not touch it meanwhile.
+    RenderLock lock(*this);
+    size_t first = 0;
+    size_t last = 0;
+    groups.memberRange(tile.seriesId, first, last);
+    members.reserve(last - first);
+    for (size_t i = first; i < last; ++i) {
+      series::SeriesBook book;
+      if (!readBook(groups.members[i].row, book.title, book.path) || book.path.empty()) continue;
+      book.hasNumber = groups.members[i].hasNumber;
+      book.number = groups.members[i].number;
+      members.push_back(std::move(book));
+    }
+  }
+  if (members.empty()) return;
+  series::sortSeriesBooks(members);
+  haptic_feedback::touchAction();
+  const std::string name = groups.names[static_cast<size_t>(tile.seriesId)];
+  // Back from the series screen lands here with the stack still selected. A finished book changes the stack's bar, so
+  // the cached counts are dropped and the result handler triggers a repaint.
+  startActivityForResult(makeUniqueNoThrow<PiccoSeriesActivity>(renderer, mappedInput, name, std::move(members)),
+                         [this](const ActivityResult&) { std::fill(finishedBySeries.begin(), finishedBySeries.end(), -1); });
+}
+
 int PiccoLibraryActivity::finishedBooksIn(const int32_t seriesId) {
   if (seriesId < 0 || static_cast<size_t>(seriesId) >= finishedBySeries.size()) return 0;
   int16_t& cached = finishedBySeries[static_cast<size_t>(seriesId)];
@@ -199,13 +340,7 @@ bool PiccoLibraryActivity::readBook(const int row, std::string& title, std::stri
 void PiccoLibraryActivity::openBookAt(const int row) {
   const series::Tile* tile = tileAt(row);
   if (tile != nullptr && tile->seriesId >= 0) {
-    // The expanded series view is the next step; say so instead of opening the wrong book.
-    {
-      RenderLock lock(*this);
-      GUI.drawPopup(renderer, tr(STR_PICCO_SERIES_VIEW_SOON));
-    }
-    delay(900);
-    requestUpdate();
+    openStack(*tile);
     return;
   }
   std::string title;
@@ -245,6 +380,10 @@ std::string PiccoLibraryActivity::thumbFor(const std::string& bookPath, const bo
 }
 
 void PiccoLibraryActivity::loop() {
+  if (menuOpen) {
+    handleMenuInput();
+    return;
+  }
   buttonNavigator.onNext([this] { moveSelection(+1); });
   buttonNavigator.onPrevious([this] { moveSelection(-1); });
 
@@ -267,6 +406,10 @@ void PiccoLibraryActivity::loop() {
   int x = 0;
   int y = 0;
   if (mappedInput.wasScreenTapped(x, y)) {
+    if (PiccoLibrary::optionsAt(x, y)) {
+      openMenu();
+      return;
+    }
     const int tab = PiccoLibrary::tabAt(renderer, x, y);
     if (tab >= 0) {
       haptic_feedback::touchAction();
@@ -373,6 +516,12 @@ void PiccoLibraryActivity::render(RenderLock&&) {
   view.pageCount = isListTab() ? pageCount() : 1;
   view.message = message;
   PiccoLibrary::draw(renderer, view);
+  if (menuOpen) {
+    PiccoSortMenu::View menu;
+    menu.sortSetting = static_cast<uint8_t>(sortOrder);
+    menu.selected = menuSelected;
+    PiccoSortMenu::draw(renderer, menu);
+  }
 
   renderer.displayBuffer(HalDisplay::FAST_REFRESH);
 }

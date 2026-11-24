@@ -43,6 +43,22 @@ constexpr ThemeMetrics values = [] {
 }();
 }  // namespace PiccoMetrics
 
+// Header of the expanded series screen (design/screenshots/04_series_Oz.png): a taller band than the standard 56 px
+// header, with the back link on the left and a right-aligned block on the right: bold title, then a "n of N Read" line
+// with a progress bar. Measured from the mockup and checked by test/test_picco_series.py.
+namespace PiccoHeader {
+constexpr int kSeriesBandHeight = 86;       // below the status bar, including the 3 px rule
+constexpr int kSeriesSideInset = 12;        // CSS padding of the band
+constexpr int kSeriesTitleCenterOffset = 30;     // title cap center, from the band top
+constexpr int kSeriesProgressCenterOffset = 58;  // "n of N Read" and bar center, from the band top
+constexpr int kSeriesBarWidth = 150;
+constexpr int kSeriesBarHeight = 7;
+constexpr int kSeriesBarTextGap = 10;
+// `top` is the first row below the status bar. Registers the back link as the header tap target.
+void drawSeriesBand(const GfxRenderer& renderer, int top, const char* title, const char* progressText,
+                    int progressPercent);
+}  // namespace PiccoHeader
+
 class PiccoTheme : public LyraTheme {
  public:
   // Status bar (32 px) above a 56 px header with a back link, bold centered

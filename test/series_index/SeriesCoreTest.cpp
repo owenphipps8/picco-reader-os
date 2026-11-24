@@ -247,6 +247,55 @@ static void testRules() {
   CHECK(noSidecar.tiles.size() == books.size());
 }
 
+static SeriesBook sb(const char* title, const char* path, bool hasNumber, float number) {
+  SeriesBook b;
+  b.title = title;
+  b.path = path;
+  b.hasNumber = hasNumber;
+  b.number = number;
+  return b;
+}
+
+static void testSeriesOrder() {
+  // Numbered books first by number, ties by title, then unnumbered by title: Oz as it sits scattered on a card.
+  std::vector<SeriesBook> books = {sb("Road to Oz", "/e.epub", true, 5),      sb("Ozma of Oz", "/c.epub", true, 3),
+                                   sb("Extra Story", "/z.epub", false, 0),    sb("Wonderful Wizard", "/a.epub", true, 1),
+                                   sb("Another Extra", "/y.epub", false, 0),  sb("Marvelous Land", "/b.epub", true, 2),
+                                   sb("Tie B", "/t2.epub", true, 4),          sb("tie a", "/t1.epub", true, 4)};
+  sortSeriesBooks(books);
+  const char* expected[] = {"Wonderful Wizard", "Marvelous Land", "Ozma of Oz", "tie a", "Tie B", "Road to Oz",
+                            "Another Extra",    "Extra Story"};
+  CHECK(books.size() == 8);
+  for (size_t i = 0; i < 8; ++i) CHECK(books[i].title == expected[i]);
+  // Same title and number: the path decides, so repeated sorts agree.
+  std::vector<SeriesBook> twins = {sb("Same", "/b", true, 1), sb("Same", "/a", true, 1)};
+  sortSeriesBooks(twins);
+  CHECK(twins[0].path == "/a");
+  // Fractions sort between their neighbours.
+  std::vector<SeriesBook> frac = {sb("c", "/c", true, 3), sb("b", "/b", true, 2.5f), sb("a", "/a", true, 2)};
+  sortSeriesBooks(frac);
+  CHECK(frac[0].title == "a" && frac[1].title == "b" && frac[2].title == "c");
+  std::vector<SeriesBook> none;
+  sortSeriesBooks(none);
+  CHECK(none.empty());
+}
+
+static void testNumberFormat() {
+  CHECK(formatSeriesNumber(1) == "1");
+  CHECK(formatSeriesNumber(10) == "10");
+  CHECK(formatSeriesNumber(2.5f) == "2.5");
+  CHECK(formatSeriesNumber(0) == "0");
+  CHECK(formatSeriesNumber(0.5f) == "0.5");
+  CHECK(formatSeriesNumber(3.04f) == "3");      // rounds to a tenth, so no ".0" tail
+  CHECK(formatSeriesNumber(3.96f) == "4");      // carry into the whole part
+  CHECK(formatSeriesNumber(1.25f) == "1.3");    // half rounds up
+  CHECK(formatSeriesNumber(-1) == "-1");
+  CHECK(formatSeriesNumber(-0.01f) == "0");
+  CHECK(formatSeriesNumber(std::numeric_limits<float>::quiet_NaN()) == "0");
+  CHECK(formatSeriesNumber(std::numeric_limits<float>::infinity()) == "0");
+  CHECK(formatSeriesNumber(1.0e12f).size() > 0);  // never crashes on absurd values
+}
+
 static void testLimits() {
   // The CLX1 bound: 4096 books, all in one series, still groups and keeps uint16 rows valid.
   std::vector<Entry> entries;
@@ -272,6 +321,8 @@ int main() {
   testRejectsCorruption();
   testMockupLibrary();
   testRules();
+  testSeriesOrder();
+  testNumberFormat();
   testLimits();
   if (failures == 0) std::printf("series core: all checks passed\n");
   return failures == 0 ? 0 : 1;

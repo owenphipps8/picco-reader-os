@@ -161,6 +161,32 @@ void Groups::memberRange(const int32_t seriesId, size_t& first, size_t& last) co
   last = static_cast<size_t>(hi - members.begin());
 }
 
+void sortSeriesBooks(std::vector<SeriesBook>& books) {
+  std::stable_sort(books.begin(), books.end(), [](const SeriesBook& a, const SeriesBook& b) {
+    if (a.hasNumber != b.hasNumber) return a.hasNumber;
+    if (a.hasNumber && a.number != b.number) return a.number < b.number;
+    const std::string ta = foldName(a.title);
+    const std::string tb = foldName(b.title);
+    if (ta != tb) return ta < tb;
+    return a.path < b.path;
+  });
+}
+
+std::string formatSeriesNumber(const float number) {
+  if (!std::isfinite(number)) return "0";
+  const bool negative = number < 0;
+  // Tenths as an integer, rounded half away from zero; clamp so the cast below cannot overflow.
+  const double magnitude = std::fabs(static_cast<double>(number));
+  const long long tenths = magnitude > 1.0e9 ? 10000000000LL : static_cast<long long>(magnitude * 10.0 + 0.5);
+  std::string out = negative && tenths != 0 ? "-" : "";
+  out += std::to_string(tenths / 10);
+  if (tenths % 10 != 0) {
+    out += '.';
+    out += static_cast<char>('0' + tenths % 10);
+  }
+  return out;
+}
+
 void keepStacksOnly(Groups& groups) {
   groups.tiles.erase(std::remove_if(groups.tiles.begin(), groups.tiles.end(),
                                     [](const Tile& t) { return t.seriesId < 0; }),

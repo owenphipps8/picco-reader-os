@@ -1,6 +1,7 @@
 #pragma once
 
 #include <LibraryIndexFile.h>
+#include <LibrarySortChoice.h>
 #include <SeriesCore.h>
 
 #include <cstdint>
@@ -17,10 +18,15 @@
 // Phase A1: the All tab, covers, progress bars, paging and opening a book.
 // Phase A2: the Unread tab (books never opened, or opened and still at their first page).
 // Phase B2: the Series tab, which shows only series of two or more books, one stack each (books with no series, and
-// series of a single book, are listed in All only). A stack does not open anything yet (the expanded series view is next). The Downloaded tab shows "Coming soon".
+// series of a single book, are listed in All only). Phase B3: opening a stack pushes PiccoSeriesActivity, the expanded series screen.
+// The Downloaded tab shows "Coming soon".
 class PiccoLibraryActivity final : public Activity {
  public:
   PiccoLibraryActivity(GfxRenderer& renderer, MappedInputManager& mappedInput);
+
+  // Thumbnail path for a book at an exact height (thumbs must be drawn at the height they were generated at, or the
+  // dither aliases); generates it when `generate` is set and it is missing. Shared with the series screen.
+  static std::string thumbFor(const std::string& bookPath, bool generate, int height);
 
   void onEnter() override;
   void onExit() override;
@@ -32,7 +38,18 @@ class PiccoLibraryActivity final : public Activity {
   static constexpr int SERIES_TAB = 1;
   static constexpr int UNREAD_TAB = 2;
 
+  // Rebuilds the index when it is missing, stale, built for the other metadata mode, or when the books on the card
+  // differ from the last check (files copied from a computer).
   bool rebuildIndexIfNeeded();
+  // Menu (header options icon): sort order, Refresh Library, Cancel.
+  void openMenu();
+  void closeMenu();
+  void handleMenuInput();
+  void activateMenuItem(int item);
+  void applySort(uint8_t setting);
+  void refreshLibrary();
+  // Drops everything built from the index (unread rows, series groups, cover failures) after the list changed.
+  void resetDerivedLists();
   int bookCount() const { return static_cast<int>(index.bookCount()); }
   // A tab that lists books as a paged grid, and the number of books it lists.
   bool isListTab() const { return activeTab == ALL_TAB || activeTab == SERIES_TAB || activeTab == UNREAD_TAB; }
@@ -42,6 +59,8 @@ class PiccoLibraryActivity final : public Activity {
   void buildUnreadRows();
   // Series tab: read series info for any new or changed book, then group the library into tiles.
   void buildSeries();
+  // Open the expanded series screen for the stack at a list position.
+  void openStack(const series::Tile& tile);
   const series::Tile* tileAt(int position) const;
   // Books in a series that are finished (100%), cached per series for the life of this screen.
   int finishedBooksIn(int32_t seriesId);
@@ -53,12 +72,12 @@ class PiccoLibraryActivity final : public Activity {
   void selectTab(int tab);
   void openBookAt(int row);
   bool readBook(int row, std::string& title, std::string& path);
-  // Thumbnail path for a book at the grid's exact height; generates it when `generate` is set and it is missing.
-  static std::string thumbFor(const std::string& bookPath, bool generate, int height);
 
   library::LibraryIndexFile index;
   ButtonNavigator buttonNavigator;
-  library::SortOrder sortOrder = library::SortOrder::RecentDesc;
+  library::SortOrder sortOrder = library::SortOrder::TitleAsc;  // loaded from SETTINGS.piccoLibrarySort on entry
+  bool menuOpen = false;
+  int menuSelected = 0;
   int activeTab = ALL_TAB;
   int selected = 0;  // row in sort order, across all pages
   // Rows whose cover could not be generated, so a page visit does not retry them every render.

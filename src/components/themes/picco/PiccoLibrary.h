@@ -56,6 +56,12 @@ constexpr int kBadgeRightOverhang = 18;
 constexpr int kBadgeTopOverhang = 14;
 constexpr int kBadgePadX = 7;
 
+// Options icon (sort and refresh) in the header, left of the search icon's place (the search icon is a later phase).
+constexpr int kOptionsCenterX = 404;
+constexpr int kOptionsCenterY = 60;
+constexpr int kOptionsIconWidth = 22;
+constexpr int kOptionsTapSize = 56;
+
 // Footer.
 constexpr int kFooterRuleY = 750;
 constexpr int kFooterCenterY = 776;
@@ -84,6 +90,11 @@ struct View {
 // Everything below the header band.
 void draw(const GfxRenderer& renderer, const View& view);
 
+// Pieces other Picco screens reuse. The footer is the rule, both arrows and "page / pages".
+void drawFooter(const GfxRenderer& renderer, int page, int pageCount);
+// A 2 px framed cover of exactly width x height with the thumbnail inside, or the placeholder when it is missing.
+void drawCoverImage(const GfxRenderer& renderer, const std::string& thumbPath, int x, int y, int width, int height);
+
 // Geometry shared by drawing and touch.
 Rect tabRect(const GfxRenderer& renderer, int tab);
 Rect coverRect(int cellIndex);
@@ -95,6 +106,9 @@ Rect stackBadgeRect(const GfxRenderer& renderer, int cellIndex, int count);
 // Hit tests. All return -1 (or None) when the point is on nothing.
 int tabAt(const GfxRenderer& renderer, int x, int y);
 int cellAt(int x, int y, int cellCount);
+// The header options icon (opens the sort and refresh sheet).
+Rect optionsRect();
+bool optionsAt(int x, int y);
 enum class FooterHit { None, Prev, Next };
 FooterHit footerAt(int x, int y);
 

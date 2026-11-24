@@ -82,6 +82,22 @@ struct Groups {
 // Drops the standalone tiles, leaving only stacks (the Series tab lists nothing else). Order is unchanged.
 void keepStacksOnly(Groups& groups);
 
+// One book inside an opened series, as the expanded series screen needs it.
+struct SeriesBook {
+  std::string title;
+  std::string path;
+  bool hasNumber = false;
+  float number = 0.0f;
+};
+
+// Series order: numbered books by number, then unnumbered books; ties and the unnumbered group go by title
+// (case-folded), then path, so the order is the same on every visit.
+void sortSeriesBooks(std::vector<SeriesBook>& books);
+
+// "1", "2", "2.5", "10": whole numbers without a decimal point, otherwise one decimal. Integer arithmetic only,
+// because the firmware's printf has no float support.
+std::string formatSeriesNumber(float number);
+
 // Series with fewer than 2 books in the library, and books without a series, stay standalone tiles in their own
 // position. `entries` is the parsed sidecar (sorted by pathHash); `books` is in display order.
 Groups buildGroups(const std::vector<Entry>& entries, const std::vector<Book>& books);

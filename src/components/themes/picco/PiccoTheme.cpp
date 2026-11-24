@@ -18,6 +18,7 @@
 #include "activities/ActivityManager.h"
 #include "components/HeaderBackTapTarget.h"
 #include "components/UITheme.h"
+#include "PiccoText.h"
 #include "fontIds.h"
 
 namespace {
@@ -188,3 +189,55 @@ void PiccoTheme::drawHeader(const GfxRenderer& renderer, const Rect rect, const 
   // 3 px ink rule closing the header.
   renderer.fillRect(rect.x, headerTop + headerHeight - kHeaderRuleThickness, rect.width, kHeaderRuleThickness);
 }
+
+namespace PiccoHeader {
+
+void drawSeriesBand(const GfxRenderer& renderer, const int top, const char* title, const char* progressText,
+                    const int progressPercent) {
+  using namespace PiccoDesign;
+  const int contentHeight = kSeriesBandHeight - kHeaderRuleThickness;
+  const int screenWidth = renderer.getScreenWidth();
+
+  // Back link, same glyph and label as the standard header, centered in the taller band.
+  int leadingReserve = kEdgeInset;
+  if (gpio.hasTouch()) {
+    const char* backLabel = backLabelFor();
+    const int chevronX = kEdgeInset + 2;
+    const int centerY = top + contentHeight / 2;
+    renderer.drawLine(chevronX + 9, centerY - 10, chevronX, centerY, 3, true);
+    renderer.drawLine(chevronX, centerY, chevronX + 9, centerY + 10, 3, true);
+    const int labelX = chevronX + 9 + 12;
+    renderer.drawText(PICCO_UI_20_FONT_ID, labelX, inkCenteredTop(renderer, PICCO_UI_20_FONT_ID, top, contentHeight),
+                      backLabel);
+    leadingReserve = labelX + renderer.getTextWidth(PICCO_UI_20_FONT_ID, backLabel) + kEdgeInset;
+    HeaderBackTapTarget::set(0, top, leadingReserve, contentHeight);
+  } else {
+    HeaderBackTapTarget::clear();
+  }
+
+  const int right = screenWidth - kSeriesSideInset;
+  const std::string fitted =
+      renderer.truncatedText(PICCO_UI_26_FONT_ID, title, std::max(0, right - leadingReserve), EpdFontFamily::BOLD);
+  const int titleWidth = renderer.getTextWidth(PICCO_UI_26_FONT_ID, fitted.c_str(), EpdFontFamily::BOLD);
+  PiccoText::drawLineAt(renderer, PICCO_UI_26_FONT_ID, right - titleWidth, top + kSeriesTitleCenterOffset,
+                        fitted.c_str(), true, EpdFontFamily::BOLD);
+
+  // "2 of 6 Read" then the bar, both ending at the right inset.
+  const int barX = right - kSeriesBarWidth;
+  const int barY = top + kSeriesProgressCenterOffset - kSeriesBarHeight / 2;
+  renderer.drawRoundedRect(barX, barY, kSeriesBarWidth, kSeriesBarHeight, 2, kSeriesBarHeight / 2, true);
+  if (progressPercent > 0) {
+    const int inner = kSeriesBarWidth - 4;
+    renderer.fillRect(barX + 2, barY + 2, std::max(1, inner * std::min(progressPercent, 100) / 100),
+                      kSeriesBarHeight - 4, true);
+  }
+  if (progressText != nullptr) {
+    const int textWidth = renderer.getTextWidth(PICCO_UI_17_FONT_ID, progressText);
+    PiccoText::drawLineAt(renderer, PICCO_UI_17_FONT_ID, barX - kSeriesBarTextGap - textWidth,
+                          top + kSeriesProgressCenterOffset, progressText);
+  }
+
+  renderer.fillRect(0, top + kSeriesBandHeight - kHeaderRuleThickness, screenWidth, kHeaderRuleThickness);
+}
+
+}  // namespace PiccoHeader

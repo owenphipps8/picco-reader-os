@@ -49,12 +49,18 @@ void drawTabs(const GfxRenderer& renderer, const int activeTab) {
 
 void drawCover(const GfxRenderer& renderer, const Cell& cell, const int x, const int y, const int width,
                const int height) {
+  drawCoverImage(renderer, cell.thumbPath, x, y, width, height);
+}
+}  // namespace
+
+void drawCoverImage(const GfxRenderer& renderer, const std::string& thumbPath, const int x, const int y,
+                    const int width, const int height) {
   renderer.drawRect(x, y, width, height, kCoverFrame, true);
   const Rect slot{x + kCoverFrame, y + kCoverFrame, width - 2 * kCoverFrame, height - 2 * kCoverFrame};
   bool drawn = false;
-  if (!cell.thumbPath.empty()) {
+  if (!thumbPath.empty()) {
     HalFile file;
-    if (Storage.openFileForRead("LIB", cell.thumbPath, file)) {
+    if (Storage.openFileForRead("LIB", thumbPath, file)) {
       Bitmap bitmap(file);
       if (bitmap.parseHeaders() == BmpReaderError::Ok) drawn = BaseTheme::drawCoverThumbFill(renderer, bitmap, slot);
       file.close();
@@ -62,6 +68,8 @@ void drawCover(const GfxRenderer& renderer, const Cell& cell, const int x, const
   }
   if (!drawn) BaseTheme::drawCoverPlaceholder(renderer, slot);
 }
+
+namespace {
 
 void drawProgressBar(const GfxRenderer& renderer, const int centerX, const int y, const int progress) {
   const int x = centerX - kBarWidth / 2;
@@ -133,7 +141,18 @@ void drawGrid(const GfxRenderer& renderer, const View& view) {
   }
 }
 
-void drawFooter(const GfxRenderer& renderer, const View& view) {
+// Three slider lines with a knob each, at staggered positions.
+void drawOptionsIcon(const GfxRenderer& renderer) {
+  const int left = kOptionsCenterX - kOptionsIconWidth / 2;
+  const int knobOffsets[3] = {14, 6, 12};
+  for (int i = 0; i < 3; ++i) {
+    const int y = kOptionsCenterY + (i - 1) * 9;
+    renderer.fillRect(left, y - 1, kOptionsIconWidth, 3, true);
+    renderer.fillRect(left + knobOffsets[i] - 3, y - 4, 6, 9, true);
+  }
+}
+
+void drawFooterImpl(const GfxRenderer& renderer, const int page, const int pageCount) {
   renderer.fillRect(0, kFooterRuleY, kScreenWidth, 1, true);
   renderer.drawLine(kArrowLeftX + kArrowDepth / 2, kFooterCenterY - kArrowHalfHeight, kArrowLeftX - kArrowDepth / 2,
                     kFooterCenterY, 3, true);
@@ -147,8 +166,8 @@ void drawFooter(const GfxRenderer& renderer, const View& view) {
   // "1 / 2": the current page bold, the rest regular, centered as one string.
   char current[8];
   char rest[16];
-  snprintf(current, sizeof(current), "%d", view.page + 1);
-  snprintf(rest, sizeof(rest), " / %d", std::max(1, view.pageCount));
+  snprintf(current, sizeof(current), "%d", page + 1);
+  snprintf(rest, sizeof(rest), " / %d", std::max(1, pageCount));
   const int currentWidth = renderer.getTextWidth(kFontFooter, current, EpdFontFamily::BOLD);
   const int restWidth = renderer.getTextWidth(kFontFooter, rest);
   const int left = kScreenWidth / 2 - (currentWidth + restWidth) / 2;
@@ -157,6 +176,10 @@ void drawFooter(const GfxRenderer& renderer, const View& view) {
 }
 
 }  // namespace
+
+void drawFooter(const GfxRenderer& renderer, const int page, const int pageCount) {
+  drawFooterImpl(renderer, page, pageCount);
+}
 
 Rect tabRect(const GfxRenderer& renderer, const int tab) {
   int x = kTabStartX;
@@ -180,12 +203,23 @@ Rect stackBadgeRect(const GfxRenderer& renderer, const int cellIndex, const int 
 
 void draw(const GfxRenderer& renderer, const View& view) {
   drawTabs(renderer, view.activeTab);
+  drawOptionsIcon(renderer);
   if (view.message != nullptr) {
     PiccoText::drawCenteredAt(renderer, kFontMessage, kScreenWidth / 2, (kTabRuleY + kFooterRuleY) / 2, view.message);
   } else if (view.cells != nullptr) {
     drawGrid(renderer, view);
   }
-  drawFooter(renderer, view);
+  drawFooter(renderer, view.page, view.pageCount);
+}
+
+Rect optionsRect() {
+  return Rect{kOptionsCenterX - kOptionsTapSize / 2, kOptionsCenterY - kOptionsTapSize / 2, kOptionsTapSize,
+              kOptionsTapSize};
+}
+
+bool optionsAt(const int x, const int y) {
+  const Rect r = optionsRect();
+  return x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height;
 }
 
 int tabAt(const GfxRenderer& renderer, const int x, const int y) {
