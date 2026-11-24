@@ -280,8 +280,14 @@ inline SettingInfo buildDoublePowerButtonSetting() {
 
 inline std::vector<StrId> homeThemeValues() {
   static constexpr StrId VALUES[] = {StrId::STR_THEME_CLASSIC, StrId::STR_THEME_LYRA, StrId::STR_THEME_LYRA_EXTENDED,
-                                     StrId::STR_THEME_ROUNDEDRAFF, StrId::STR_THEME_COVER_GRID};
-  const size_t count = UITheme::supportsCoverGrid() ? std::size(VALUES) : std::size(VALUES) - 1;
+                                     StrId::STR_THEME_ROUNDEDRAFF, StrId::STR_THEME_COVER_GRID, StrId::STR_THEME_PICCO};
+  // Values are indexed by the UI_THEME enum, so the list is always a prefix: the
+  // Picco theme (last) is offered only on Picco builds, and Cover Grid needs PSRAM.
+#if FREEINK_DEVICE_PICCO
+  const size_t count = std::size(VALUES);
+#else
+  const size_t count = UITheme::supportsCoverGrid() ? std::size(VALUES) - 1 : std::size(VALUES) - 2;
+#endif
   return {VALUES, VALUES + count};
 }
 

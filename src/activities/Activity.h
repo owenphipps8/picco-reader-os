@@ -28,6 +28,8 @@ class Activity {
   explicit Activity(std::string name, GfxRenderer& renderer, MappedInputManager& mappedInput)
       : name(std::move(name)), renderer(renderer), mappedInput(mappedInput) {}
   virtual ~Activity() = default;
+  // Internal identifier passed to the constructor (not a display title).
+  const std::string& getName() const { return name; }
   virtual void onEnter();
   virtual void onExit();
   // Last chance to queue activity-owned state before sleep events are drained.

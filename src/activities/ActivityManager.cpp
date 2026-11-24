@@ -395,6 +395,10 @@ void ActivityManager::goHome(HomeMenuItem initialMenuItem, bool cleanInitialRefr
 }
 void ActivityManager::goToCrashReport() { replaceActivity(std::make_unique<CrashActivity>(renderer, mappedInput)); }
 
+const Activity* ActivityManager::parentActivity() const {
+  return stackActivities.empty() ? nullptr : stackActivities.back().get();
+}
+
 void ActivityManager::pushActivity(std::unique_ptr<Activity>&& activity) {
   mappedInput.resetHomeButtonInput();
   if (pendingActivity) {

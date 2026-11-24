@@ -1,4 +1,5 @@
 #pragma once
+#include "CrossPointSettings.h"
 #include "fontIds.h"
 
 // FreeInkUI font slots. Row heights, header height, and touch sizes are not
@@ -13,6 +14,13 @@ struct UIScaleSpec {
 
 inline UIScaleSpec uiScaleSpec() {
   UIScaleSpec spec{};
+  if (SETTINGS.uiTheme == CrossPointSettings::UI_THEME::PICCO) {
+    // Spec 3.2: row secondary 17, row label 20, screen title 26 (Roboto, exact pixels).
+    spec.smallFontId = PICCO_UI_17_FONT_ID;
+    spec.bodyFontId = PICCO_UI_20_FONT_ID;
+    spec.titleFontId = PICCO_UI_26_FONT_ID;
+    return spec;
+  }
   spec.smallFontId = UI_10_FONT_ID;
   spec.bodyFontId = UI_12_FONT_ID;
   // Titles use the UI font, not a reader font: fui headers draw book and

@@ -107,6 +107,10 @@ class ActivityManager {
   // Note: if popActivity() on last activity on the stack, we will goHome()
   void popActivity();
 
+  // The activity directly beneath currentActivity on the stack, or nullptr when the current screen was opened by
+  // replacement (top-level screens), where Back returns to Home.
+  const Activity* parentActivity() const;
+
   bool preventAutoSleep() const;
   bool requiresExclusiveStorageLoop() const;
   bool isReaderActivity() const;

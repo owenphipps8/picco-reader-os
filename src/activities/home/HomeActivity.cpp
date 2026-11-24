@@ -20,10 +20,13 @@
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
 #include "HapticFeedback.h"
+#include "KOReaderCredentialStore.h"
 #include "MappedInputManager.h"
 #include "OpdsServerStore.h"
 #include "RecentBooksStore.h"
 #include "components/UITheme.h"
+#include "components/themes/picco/PiccoHome.h"
+#include "components/themes/picco/PiccoTheme.h"
 #include "fontIds.h"
 #include "util/BookProgress.h"
 
@@ -239,6 +242,37 @@ void HomeActivity::onEnter() {
   // from inside the Plugins screen (or users can sideload plugins manually).
   hasPlugins = SETTINGS.pluginsEnabled != 0;
 
+  piccoHome = SETTINGS.uiTheme == CrossPointSettings::PICCO;
+  if (piccoHome) {
+    // One card, one cover: only the most recent book is needed.
+    loadRecentBooks(1);
+    hasContinueReading = !recentBooks.empty();
+    if (hasContinueReading) continueReadingProgress = loadBookProgress(recentBooks.front().path);
+    switch (initialMenuItem) {
+      case HomeMenuItem::LIBRARY:
+        selectorIndex = PiccoHome::ITEM_LIBRARY;
+        break;
+      case HomeMenuItem::FILE_BROWSER:
+        selectorIndex = PiccoHome::ITEM_FOLDER;
+        break;
+      case HomeMenuItem::FILE_TRANSFER:
+        selectorIndex = PiccoHome::ITEM_SYNC;
+        break;
+      case HomeMenuItem::PLUGINS:
+      case HomeMenuItem::OPDS_BROWSER:
+        selectorIndex = PiccoHome::ITEM_APPS;
+        break;
+      case HomeMenuItem::SETTINGS_MENU:
+        selectorIndex = PiccoHome::ITEM_SETTINGS;
+        break;
+      default:
+        selectorIndex = PiccoHome::ITEM_PRIMARY;
+        break;
+    }
+    requestUpdate();
+    return;
+  }
+
   const auto& metrics = UITheme::getInstance().getMetrics();
   if (UITheme::getInstance().hasCoverGridHome()) {
     // Screen-lifetime interaction tables and component properties exceed the stack budget.
@@ -315,6 +349,10 @@ void HomeActivity::freeCoverBuffer() {
 }
 
 void HomeActivity::loop() {
+  if (piccoHome) {
+    loopPicco();
+    return;
+  }
   const int menuCount = getMenuItemCount();
   const auto& metrics = UITheme::getInstance().getMetrics();
 
@@ -480,6 +518,10 @@ void HomeActivity::loop() {
 }
 
 void HomeActivity::render(RenderLock&&) {
+  if (piccoHome) {
+    renderPicco();
+    return;
+  }
   const auto& metrics = UITheme::getInstance().getMetrics();
   const auto pageWidth = renderer.getScreenWidth();
   const auto pageHeight = renderer.getScreenHeight();
@@ -589,6 +631,118 @@ void HomeActivity::render(RenderLock&&) {
     recentsLoading = true;
     const int themeThumbHeight = GUI.homeCoverThumbHeight(renderer);
     loadRecentCovers(themeThumbHeight > 0 ? themeThumbHeight : metrics.homeCoverHeight);
+  }
+}
+
+void HomeActivity::activatePiccoItem(const int item) {
+  switch (item) {
+    case PiccoHome::ITEM_PRIMARY:
+      if (hasContinueReading && !recentBooks.empty()) {
+        onRecentBookSelected(recentBooks.front().path);
+      } else {
+        onLibraryOpen();
+      }
+      break;
+    case PiccoHome::ITEM_LIBRARY:
+      onLibraryOpen();
+      break;
+    case PiccoHome::ITEM_FOLDER:
+      onFileBrowserOpen();
+      break;
+    case PiccoHome::ITEM_SYNC:
+      onFileTransferOpen();  // stands in for the Sync hub until it exists
+      break;
+    case PiccoHome::ITEM_APPS:
+      // Stands in for the Apps launcher until it exists. Always opens Plugins, even with the plugin system off, so
+      // the button never does nothing.
+      onPluginsOpen();
+      break;
+    case PiccoHome::ITEM_SETTINGS:
+      onSettingsOpen();
+      break;
+    default:
+      break;
+  }
+}
+
+void HomeActivity::loopPicco() {
+  buttonNavigator.onNext([this] {
+    selectorIndex = ButtonNavigator::nextIndex(selectorIndex, PiccoHome::ITEM_COUNT);
+    requestUpdate();
+  });
+  buttonNavigator.onPrevious([this] {
+    selectorIndex = ButtonNavigator::previousIndex(selectorIndex, PiccoHome::ITEM_COUNT);
+    requestUpdate();
+  });
+
+  // Back is otherwise unused on Home: open the most recently read book directly.
+  if (mappedInput.wasReleased(MappedInputManager::Button::Back) && hasContinueReading && !recentBooks.empty()) {
+    onRecentBookSelected(recentBooks.front().path);
+    return;
+  }
+
+  // Down only moves the highlight; a tap activates. Returns true when the touch belonged to this target.
+  const auto handleTouch = [this](const MappedInputManager::RowTouch touch, const int item) {
+    if (touch == MappedInputManager::RowTouch::None) return false;
+    if (touch == MappedInputManager::RowTouch::Down) {
+      if (selectorIndex != item) {
+        selectorIndex = item;
+        requestUpdate();
+      }
+    } else {
+      selectorIndex = item;
+      haptic_feedback::touchAction();
+      activatePiccoItem(item);
+    }
+    return true;
+  };
+
+  int col = -1;
+  const auto dockTouch = mappedInput.colTouch(col, 0, PiccoHome::kDockColumnWidth, PiccoHome::kDockCount,
+                                              PiccoHome::kDockRuleY, PiccoHome::kScreenHeight,
+                                              PiccoHome::kDockColumnWidth);
+  if (handleTouch(dockTouch, PiccoHome::ITEM_LIBRARY + col)) return;
+
+  const Rect button = PiccoHome::primaryButtonRect(renderer, hasContinueReading);
+  int unused = -1;
+  if (handleTouch(mappedInput.colTouch(unused, button.x, button.width, 1, button.y, button.y + button.height,
+                                       button.width),
+                  PiccoHome::ITEM_PRIMARY)) {
+    return;
+  }
+  if (hasContinueReading) {
+    const Rect cover = PiccoHome::coverRect();
+    if (handleTouch(mappedInput.colTouch(unused, cover.x, cover.width, 1, cover.y, cover.y + cover.height, cover.width),
+                    PiccoHome::ITEM_PRIMARY)) {
+      return;
+    }
+  }
+
+  if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
+    activatePiccoItem(selectorIndex);
+  }
+}
+
+void HomeActivity::renderPicco() {
+  const auto& metrics = UITheme::getInstance().getMetrics();
+  renderer.clearScreen();
+  // A band shorter than the full header draws only the status strip; PiccoHome owns the rest of the screen.
+  GUI.drawHeader(renderer, Rect{0, metrics.topPadding, renderer.getScreenWidth(), PiccoDesign::kStatusBarHeight},
+                 nullptr, nullptr, false);
+
+  PiccoHome::Content content;
+  content.book = recentBooks.empty() ? nullptr : &recentBooks.front();
+  content.progress = hasContinueReading ? continueReadingProgress : -1;
+  content.koreaderSyncOn = KOREADER_STORE.hasCredentials();
+  PiccoHome::draw(renderer, content, selectorIndex);
+
+  renderer.displayBuffer(cleanInitialRefresh && !firstRenderDone ? HalDisplay::HALF_REFRESH : HalDisplay::FAST_REFRESH);
+  firstRenderDone = true;
+
+  // Paint first, then generate the cover thumb (which asks for a repaint when it finishes).
+  if (!recentsLoaded && !recentsLoading && hasContinueReading) {
+    recentsLoading = true;
+    loadRecentCovers(PiccoHome::kCoverHeight);
   }
 }
 
