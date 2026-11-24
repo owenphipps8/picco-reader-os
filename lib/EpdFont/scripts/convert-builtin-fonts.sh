@@ -82,6 +82,27 @@ python fontconvert.py ubuntu_8_regular 8 \
   --additional-intervals 0x05D0,0x05EA "${ARABIC_INTERVALS[@]}" \
   --glyph-x-nudge 0x31,16 > ../builtinFonts/ubuntu_8_regular.h
 
+# Picco Reader OS UI face: Roboto at exact pixel sizes (--px), matching
+# design/DESIGN_SPEC.md section 3.2 (caption 15, value 17, section label 18,
+# row label 20, screen title 26). Roboto already covers Latin, Greek, Cyrillic
+# and Vietnamese; Hebrew and Arabic come from the same Noto fallback stack as
+# the Ubuntu UI fonts above.
+PICCO_UI_PX_SIZES=(15 17 18 20 26)
+
+for px in ${PICCO_UI_PX_SIZES[@]}; do
+  for style in ${UI_FONT_STYLES[@]}; do
+    font_name="roboto_${px}px_$(echo $style | tr '[:upper:]' '[:lower:]')"
+    font_path="../builtinFonts/source/Roboto/Roboto-${style}.ttf"
+    latin_fallback_path="../builtinFonts/source/NotoSans/NotoSans-${style}.ttf"
+    hebrew_path="../builtinFonts/source/NotoSansHebrew/NotoSansHebrew-${style}.ttf"
+    arabic_path="../builtinFonts/source/NotoSansArabic/NotoSansArabic-${style}.ttf"
+    output_path="../builtinFonts/${font_name}.h"
+    python fontconvert.py $font_name $px --px $font_path $latin_fallback_path $hebrew_path $arabic_path \
+      --additional-intervals 0x05D0,0x05EA "${ARABIC_INTERVALS[@]}" > $output_path
+    echo "Generated $output_path"
+  done
+done
+
 echo ""
 echo "Running compression verification..."
 python verify_compression.py ../builtinFonts/

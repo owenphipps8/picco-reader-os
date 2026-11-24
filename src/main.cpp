@@ -114,6 +114,23 @@ EpdFont ui12RegularFont(&ubuntu_12_regular);
 EpdFont ui12BoldFont(&ubuntu_12_bold);
 EpdFontFamily ui12FontFamily(12, &ui12RegularFont, &ui12BoldFont);
 
+// Picco Reader OS UI face: Roboto at exact pixel sizes (design/DESIGN_SPEC.md section 3.2).
+EpdFont picco15RegularFont(&roboto_15px_regular);
+EpdFont picco15BoldFont(&roboto_15px_bold);
+EpdFontFamily picco15FontFamily(EpdFontFamily::PixelSize{15.0f}, &picco15RegularFont, &picco15BoldFont);
+EpdFont picco17RegularFont(&roboto_17px_regular);
+EpdFont picco17BoldFont(&roboto_17px_bold);
+EpdFontFamily picco17FontFamily(EpdFontFamily::PixelSize{17.0f}, &picco17RegularFont, &picco17BoldFont);
+EpdFont picco18RegularFont(&roboto_18px_regular);
+EpdFont picco18BoldFont(&roboto_18px_bold);
+EpdFontFamily picco18FontFamily(EpdFontFamily::PixelSize{18.0f}, &picco18RegularFont, &picco18BoldFont);
+EpdFont picco20RegularFont(&roboto_20px_regular);
+EpdFont picco20BoldFont(&roboto_20px_bold);
+EpdFontFamily picco20FontFamily(EpdFontFamily::PixelSize{20.0f}, &picco20RegularFont, &picco20BoldFont);
+EpdFont picco26RegularFont(&roboto_26px_regular);
+EpdFont picco26BoldFont(&roboto_26px_bold);
+EpdFontFamily picco26FontFamily(EpdFontFamily::PixelSize{26.0f}, &picco26RegularFont, &picco26BoldFont);
+
 // Definitions for SilentRestart.h. RTC_NOINIT survives ESP.restart() but not power loss.
 RTC_NOINIT_ATTR uint32_t silentRebootMagic;
 RTC_NOINIT_ATTR uint32_t silentRebootTarget;
@@ -660,6 +677,11 @@ void setupDisplayAndFonts(bool seamless = false) {
   renderer.insertFont(UI_10_FONT_ID, ui10FontFamily);
   renderer.insertFont(UI_12_FONT_ID, ui12FontFamily);
   renderer.insertFont(SMALL_FONT_ID, smallFontFamily);
+  renderer.insertFont(PICCO_UI_15_FONT_ID, picco15FontFamily);
+  renderer.insertFont(PICCO_UI_17_FONT_ID, picco17FontFamily);
+  renderer.insertFont(PICCO_UI_18_FONT_ID, picco18FontFamily);
+  renderer.insertFont(PICCO_UI_20_FONT_ID, picco20FontFamily);
+  renderer.insertFont(PICCO_UI_26_FONT_ID, picco26FontFamily);
 
   sdFontSystem.begin(renderer, smallFontFamily, ui10FontFamily, ui12FontFamily);
 

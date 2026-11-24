@@ -64,6 +64,41 @@ ruby -rdigest -e 'puts [
 ].map{|f| Digest::SHA256.hexdigest(File.read(f)).to_i(16) }.sum % (2 ** 32) - (2 ** 31)'
 ))"
 
+echo "#define PICCO_UI_15_FONT_ID ($(
+ruby -rdigest -e 'puts [
+  "./roboto_15px_regular.h",
+  "./roboto_15px_bold.h",
+].map{|f| Digest::SHA256.hexdigest(File.read(f)).to_i(16) }.sum % (2 ** 32) - (2 ** 31)'
+))"
+
+echo "#define PICCO_UI_17_FONT_ID ($(
+ruby -rdigest -e 'puts [
+  "./roboto_17px_regular.h",
+  "./roboto_17px_bold.h",
+].map{|f| Digest::SHA256.hexdigest(File.read(f)).to_i(16) }.sum % (2 ** 32) - (2 ** 31)'
+))"
+
+echo "#define PICCO_UI_18_FONT_ID ($(
+ruby -rdigest -e 'puts [
+  "./roboto_18px_regular.h",
+  "./roboto_18px_bold.h",
+].map{|f| Digest::SHA256.hexdigest(File.read(f)).to_i(16) }.sum % (2 ** 32) - (2 ** 31)'
+))"
+
+echo "#define PICCO_UI_20_FONT_ID ($(
+ruby -rdigest -e 'puts [
+  "./roboto_20px_regular.h",
+  "./roboto_20px_bold.h",
+].map{|f| Digest::SHA256.hexdigest(File.read(f)).to_i(16) }.sum % (2 ** 32) - (2 ** 31)'
+))"
+
+echo "#define PICCO_UI_26_FONT_ID ($(
+ruby -rdigest -e 'puts [
+  "./roboto_26px_regular.h",
+  "./roboto_26px_bold.h",
+].map{|f| Digest::SHA256.hexdigest(File.read(f)).to_i(16) }.sum % (2 ** 32) - (2 ** 31)'
+))"
+
 FONT_ID_NAMES=(
   NOTOSANS_12_FONT_ID
   NOTOSANS_14_FONT_ID
@@ -72,6 +107,11 @@ FONT_ID_NAMES=(
   UI_10_FONT_ID
   UI_12_FONT_ID
   SMALL_FONT_ID
+  PICCO_UI_15_FONT_ID
+  PICCO_UI_17_FONT_ID
+  PICCO_UI_18_FONT_ID
+  PICCO_UI_20_FONT_ID
+  PICCO_UI_26_FONT_ID
 )
 
 echo ""

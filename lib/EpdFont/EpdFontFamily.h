@@ -35,6 +35,13 @@ class EpdFontFamily {
         italic(italic),
         boldItalic(boldItalic),
         sizeInPixels(pointSize * FONT_RASTER_DPI / 72.0f) {}
+  // Fonts generated with fontconvert.py --px carry an exact pixel size.
+  struct PixelSize {
+    float px;
+  };
+  explicit EpdFontFamily(PixelSize size, const EpdFont* regular, const EpdFont* bold = nullptr,
+                         const EpdFont* italic = nullptr, const EpdFont* boldItalic = nullptr)
+      : regular(regular), bold(bold), italic(italic), boldItalic(boldItalic), sizeInPixels(size.px) {}
   ~EpdFontFamily() = default;
   float getSizeInPixels() const { return sizeInPixels; }
   void getTextDimensions(const char* string, int* w, int* h, Style style = REGULAR) const;

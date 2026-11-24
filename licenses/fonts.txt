@@ -40,6 +40,19 @@ http://scripts.sil.org/OFL
 Full terms: see the shared OFL 1.1 section at the end of this file.
 
 ========================================================================
+Roboto
+Source: https://github.com/googlefonts/roboto-3-classic/releases (v3.014, static TTF)
+========================================================================
+
+Copyright 2011 The Roboto Project Authors (https://github.com/googlefonts/roboto-classic)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is also available with a FAQ at:
+https://openfontlicense.org
+
+Full terms: see the shared OFL 1.1 section at the end of this file.
+
+========================================================================
 SourceSerif4
 Source: https://raw.githubusercontent.com/adobe-fonts/source-serif/release/LICENSE.md
 ========================================================================

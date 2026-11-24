@@ -16,6 +16,16 @@
 #include <builtinFonts/notosans_18_bolditalic.h>
 #include <builtinFonts/notosans_18_italic.h>
 #include <builtinFonts/notosans_18_regular.h>
+#include <builtinFonts/roboto_15px_bold.h>
+#include <builtinFonts/roboto_15px_regular.h>
+#include <builtinFonts/roboto_17px_bold.h>
+#include <builtinFonts/roboto_17px_regular.h>
+#include <builtinFonts/roboto_18px_bold.h>
+#include <builtinFonts/roboto_18px_regular.h>
+#include <builtinFonts/roboto_20px_bold.h>
+#include <builtinFonts/roboto_20px_regular.h>
+#include <builtinFonts/roboto_26px_bold.h>
+#include <builtinFonts/roboto_26px_regular.h>
 #include <builtinFonts/ubuntu_10_bold.h>
 #include <builtinFonts/ubuntu_10_regular.h>
 #include <builtinFonts/ubuntu_12_bold.h>
