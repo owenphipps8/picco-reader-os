@@ -184,6 +184,7 @@ class EpubReaderActivity final : public ReaderActivity {
   int bookPercentFor(const ChapterPosition& position) const;
   void openReaderMenu();
   void openPiccoReaderMenu();
+  void openPiccoReaderPanel(bool returnToMenu);
   void openLegacyReaderMenu();
   // Remembers where the reader is before a jump from the Picco reader menu, for its Undo button.
   void recordUndoPosition(int targetSpineIndex);

@@ -50,6 +50,8 @@
 #include "ReaderUtils.h"
 #include "components/themes/picco/PiccoReaderChrome.h"
 #include "PiccoReaderMenuActivity.h"
+#include "PiccoReaderPanelActivity.h"
+#include <ReaderPanelCore.h>
 #include "RecentBooksStore.h"
 #include "SdCardFont.h"
 #include "SdCardFontSystem.h"
@@ -398,6 +400,35 @@ void EpubReaderActivity::openPiccoReaderMenu() {
         onReaderMenuConfirm(action);
         // The Add/Remove button flips in place: the menu comes back showing the new state.
         if (action == EpubReaderMenuActivity::MenuAction::TOGGLE_BOOKMARK) openReaderMenu();
+      });
+}
+
+// The panel edits text settings, so the section is released and re-paginated when it closes. From the menu the
+// reader returns to the menu (like the Text Settings screen); from the swipe-up gesture it returns to the page.
+void EpubReaderActivity::openPiccoReaderPanel(const bool returnToMenu) {
+  startActivityForResult(
+      std::make_unique<PiccoReaderPanelActivity>(renderer, mappedInput, &sdFontSystem.registry()),
+      [this, returnToMenu](const ActivityResult& result) {
+        {
+          RenderLock lock;
+          if (section) {
+            rememberCurrentContentOffset();
+            cachedSpineIndex = currentSpineIndex;
+            cachedChapterTotalPageCount = section->pageCount;
+            nextPageNumber = section->currentPage;
+          }
+          section.reset();
+        }
+        if (!result.isCancelled && std::get<MenuResult>(result.data).action ==
+                                       static_cast<int>(EpubReaderMenuActivity::MenuAction::GO_HOME)) {
+          onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction::GO_HOME);
+          return;
+        }
+        if (returnToMenu) {
+          openReaderMenu();
+        } else {
+          requestUpdate();
+        }
       });
 }
 
@@ -1065,6 +1096,18 @@ void EpubReaderActivity::loop() {
     }
   }
 
+  // Picco: swiping up from the bottom 14% in the left or right third opens the Font / Layout / Theme sheet.
+  if (!atEndOfBook && PiccoReaderChrome::active() && mappedInput.hasTouch() && section) {
+    int swipeX = 0;
+    int swipeY = 0;
+    if (mappedInput.wasSwipe(&swipeX, &swipeY) == MappedInputManager::SwipeDir::Up &&
+        readerpanel::isPanelSwipe(swipeX, swipeY, renderer.getScreenWidth(), renderer.getScreenHeight())) {
+      haptic_feedback::touchAction();
+      openPiccoReaderPanel(/*returnToMenu=*/false);
+      return;
+    }
+  }
+
   const bool touchMenu = ReaderUtils::isTouchMenuGesture(renderer, mappedInput);
   if (confirmReleased || touchMenu) {
     if (touchMenu) haptic_feedback::touchAction();
@@ -1333,6 +1376,10 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction 
       break;
     }
     case EpubReaderMenuActivity::MenuAction::TEXT_SETTINGS: {
+      if (PiccoReaderChrome::active()) {
+        openPiccoReaderPanel(/*returnToMenu=*/true);
+        break;
+      }
       startActivityForResult(std::make_unique<TextSettingsActivity>(renderer, mappedInput, &sdFontSystem.registry(),
                                                                     TextSettingsActivity::Tab::Family),
                              [this](const ActivityResult&) {
