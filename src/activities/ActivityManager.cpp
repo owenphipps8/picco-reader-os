@@ -35,6 +35,7 @@
 #include "settings/SettingsListActivity.h"
 #include "util/BmpViewerActivity.h"
 #include "util/FrontlightPanelActivity.h"
+#include "util/PiccoQuickSettingsActivity.h"
 #include "util/FullScreenMessageActivity.h"
 
 static portMUX_TYPE activityManagerSpinlock = portMUX_INITIALIZER_UNLOCKED;
@@ -152,8 +153,14 @@ void ActivityManager::loop() {
       // The header back button shares this band; its taps stay Back.
       statusBarTap = mappedInput.wasScreenTapped(tx, ty) && ty < 44 && !HeaderBackTapTarget::contains(tx, ty);
     }
+    // Picco theme: a status-bar tap opens Quick Settings; the top-edge swipe keeps the frontlight panel.
+    if (statusBarTap && SETTINGS.uiTheme == CrossPointSettings::PICCO && currentActivity->name != "PiccoQuickSettings") {
+      haptic_feedback::touchAction();
+      pushActivity(std::make_unique<PiccoQuickSettingsActivity>(renderer, mappedInput));
+      return;
+    }
     if (mappedInput.hasTouch() && currentActivity->name != "FrontlightPanel" &&
-        (statusBarTap || mappedInput.wasLightPanelGesture())) {
+        currentActivity->name != "PiccoQuickSettings" && (statusBarTap || mappedInput.wasLightPanelGesture())) {
       haptic_feedback::touchAction();
       pushActivity(std::make_unique<FrontlightPanelActivity>(renderer, mappedInput));
       return;

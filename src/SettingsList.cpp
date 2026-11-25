@@ -62,6 +62,9 @@ void forEachBaseSetting(SettingVisitor visit, void* context) {
   emit(SettingInfo::Toggle(StrId::STR_RESTORE_LIGHT_ON_WAKE, &CrossPointSettings::frontlightRestoreOnWake,
                            "frontlightRestoreOnWake", StrId::STR_CAT_DISPLAY));
 #endif
+  emit(SettingInfo::Toggle(StrId::STR_WIFI_ALLOWED, &CrossPointSettings::wifiAllowed, "wifiAllowed",
+                           StrId::STR_CAT_SYSTEM));
+  emit(SettingInfo::Toggle(StrId::STR_DND, &CrossPointSettings::dnd, "dnd", StrId::STR_CAT_SYSTEM));
   // Night mode = inverted output polarity everywhere (ActivityManager
   // applies it to every activity), so it lives in the Display category.
   emit(SettingInfo::Toggle(StrId::STR_NIGHT_MODE, &CrossPointSettings::screenInverted, "screenInverted",

@@ -440,6 +440,10 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   // Restore the saved on/off state after a normal boot or wake. Brightness and
   // warmth are always remembered even when this is disabled.
   uint8_t frontlightRestoreOnWake = 1;
+  // Quick Settings. wifiAllowed gates every on-demand Wi-Fi join (sleep sync, clock sync, KOReader, OTA, web server).
+  // dnd pauses Wi-Fi, Bluetooth and sync without changing wifiAllowed.
+  uint8_t wifiAllowed = 1;
+  uint8_t dnd = 0;
   // What the slide switch controls (boards with one): frontlight on/off or
   // night mode. The switch's position is applied at boot and on each change.
   enum SLIDE_SWITCH_ACTION : uint8_t {

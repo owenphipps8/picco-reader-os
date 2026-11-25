@@ -19,6 +19,7 @@
 #include <SPI.h>
 #include <TrustedTime.h>
 #include <VectorFontSupport.h>
+#include <QuickSettingsCore.h>
 #include <WiFi.h>
 #include <XteinkDetect.h>
 #include <builtinFonts/all.h>
@@ -415,6 +416,10 @@ static std::vector<WifiCredential> pickSleepNetworks() {
 // for not connecting is logged, because sleep itself never reports a failure.
 static bool joinWifiForSleep(const bool showPopup) {
   if (WiFi.status() == WL_CONNECTED) return true;
+  if (!quicksettings::wifiUsable(SETTINGS.wifiAllowed != 0, SETTINGS.dnd != 0)) {
+    LOG_INF("SLP", "Sleep WiFi join skipped: Wi-Fi off or Do Not Disturb");
+    return false;
+  }
   // Plugin delivery and book sync both call this; a failed join is not repeated in the same sleep.
   if (sleepJoinFailed) return false;
   sleepJoinFailed = true;
@@ -1010,7 +1015,8 @@ void loop() {
   scene.pageShown = homeShown || remoteContext;
   scene.storageBusy = activityManager.requiresExclusiveStorageLoop();
   scene.wifiOn = WiFi.getMode() != WIFI_MODE_NULL;
-  const bool remoteActed = bleturner::tick(scene);
+  // Do Not Disturb keeps the page-turner radio down (Quick Settings stops it when DND is switched on).
+  const bool remoteActed = SETTINGS.dnd ? false : bleturner::tick(scene);
 
   if (activityManager.requiresExclusiveStorageLoop()) {
     // USB Drive handed the raw SD card to the host. Do not run screenshots,

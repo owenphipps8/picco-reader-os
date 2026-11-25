@@ -2,6 +2,7 @@
 
 #include <GfxRenderer.h>
 #include <HalClock.h>
+#include <QuickSettingsCore.h>
 #include <I18n.h>
 #include <Logging.h>
 #include <TrustedTime.h>
@@ -89,6 +90,14 @@ void WifiSelectionActivity::onPromptEvent(const fui::ActionEvent& event, void* u
 
 void WifiSelectionActivity::onEnter() {
   Activity::onEnter();
+
+  // Wi-Fi turned off in Quick Settings, or Do Not Disturb: no joins. Back leaves through the failure screen.
+  if (!quicksettings::wifiUsable(SETTINGS.wifiAllowed != 0, SETTINGS.dnd != 0)) {
+    state = WifiSelectionState::CONNECTION_FAILED;
+    connectionError = tr(STR_WIFI_BLOCKED);
+    requestUpdate();
+    return;
+  }
 
   // Load saved WiFi credentials - SD card operations need lock as we use SPI
   // for both
@@ -734,6 +743,10 @@ void WifiSelectionActivity::loop() {
   if (state == WifiSelectionState::CONNECTION_FAILED) {
     if (mappedInput.wasPressed(MappedInputManager::Button::Back) ||
         mappedInput.wasPressed(MappedInputManager::Button::Confirm)) {
+      if (!quicksettings::wifiUsable(SETTINGS.wifiAllowed != 0, SETTINGS.dnd != 0)) {
+        onComplete(false);
+        return;
+      }
       // If we were auto-connecting or using a saved credential, offer to forget
       // the network
       if (autoConnecting || usedSavedPassword) {
