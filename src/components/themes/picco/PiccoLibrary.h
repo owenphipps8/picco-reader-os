@@ -56,11 +56,15 @@ constexpr int kBadgeRightOverhang = 18;
 constexpr int kBadgeTopOverhang = 14;
 constexpr int kBadgePadX = 7;
 
-// Options icon (sort and refresh) in the header, left of the search icon's place (the search icon is a later phase).
-constexpr int kOptionsCenterX = 404;
-constexpr int kOptionsCenterY = 60;
+// Header icons: search at the right edge (mockup 03_library.png) and the options icon (sort and refresh) beside it.
+constexpr int kHeaderIconCenterY = 60;
+constexpr int kSearchCenterX = 447;
+constexpr int kSearchIconSize = 28;
+constexpr int kOptionsCenterX = 402;
+constexpr int kOptionsCenterY = kHeaderIconCenterY;
 constexpr int kOptionsIconWidth = 22;
-constexpr int kOptionsTapSize = 56;
+constexpr int kHeaderIconTapSize = 44;
+constexpr int kOptionsTapSize = kHeaderIconTapSize;
 
 // Footer.
 constexpr int kFooterRuleY = 750;
@@ -109,6 +113,7 @@ int cellAt(int x, int y, int cellCount);
 // The header options icon (opens the sort and refresh sheet).
 Rect optionsRect();
 bool optionsAt(int x, int y);
+bool searchAt(int x, int y);
 enum class FooterHit { None, Prev, Next };
 FooterHit footerAt(int x, int y);
 

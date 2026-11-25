@@ -43,6 +43,7 @@ class PiccoLibraryActivity final : public Activity {
   bool rebuildIndexIfNeeded();
   // Menu (header options icon): sort order, Refresh Library, Cancel.
   void openMenu();
+  void openSearch();
   void closeMenu();
   void handleMenuInput();
   void activateMenuItem(int item);

@@ -21,6 +21,7 @@
 #include "components/UITheme.h"
 #include "components/themes/picco/PiccoSortMenu.h"
 #include "components/themes/picco/PiccoTheme.h"
+#include "PiccoSearchActivity.h"
 #include "PiccoSeriesActivity.h"
 #include "util/BookProgress.h"
 #include "util/SeriesStore.h"
@@ -96,6 +97,12 @@ void PiccoLibraryActivity::openMenu() {
   menuSelected = static_cast<int>(library::sortKeyOf(static_cast<uint8_t>(sortOrder)));
   haptic_feedback::touchAction();
   requestUpdate();
+}
+
+void PiccoLibraryActivity::openSearch() {
+  haptic_feedback::touchAction();
+  // Back from the search screen lands here unchanged; opening a result leaves the Library for the reader.
+  startActivityForResult(makeUniqueNoThrow<PiccoSearchActivity>(renderer, mappedInput), [](const ActivityResult&) {});
 }
 
 void PiccoLibraryActivity::closeMenu() {
@@ -408,6 +415,10 @@ void PiccoLibraryActivity::loop() {
   if (mappedInput.wasScreenTapped(x, y)) {
     if (PiccoLibrary::optionsAt(x, y)) {
       openMenu();
+      return;
+    }
+    if (PiccoLibrary::searchAt(x, y)) {
+      openSearch();
       return;
     }
     const int tab = PiccoLibrary::tabAt(renderer, x, y);

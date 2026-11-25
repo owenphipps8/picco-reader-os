@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cstdio>
 
+#include "PiccoSearchView.h"
 #include "PiccoText.h"
 #include "fontIds.h"
 
@@ -204,6 +205,7 @@ Rect stackBadgeRect(const GfxRenderer& renderer, const int cellIndex, const int 
 void draw(const GfxRenderer& renderer, const View& view) {
   drawTabs(renderer, view.activeTab);
   drawOptionsIcon(renderer);
+  PiccoSearchView::drawSearchIcon(renderer, kSearchCenterX, kHeaderIconCenterY, kSearchIconSize);
   if (view.message != nullptr) {
     PiccoText::drawCenteredAt(renderer, kFontMessage, kScreenWidth / 2, (kTabRuleY + kFooterRuleY) / 2, view.message);
   } else if (view.cells != nullptr) {
@@ -215,6 +217,11 @@ void draw(const GfxRenderer& renderer, const View& view) {
 Rect optionsRect() {
   return Rect{kOptionsCenterX - kOptionsTapSize / 2, kOptionsCenterY - kOptionsTapSize / 2, kOptionsTapSize,
               kOptionsTapSize};
+}
+
+bool searchAt(const int x, const int y) {
+  return x >= kSearchCenterX - kHeaderIconTapSize / 2 && x < kSearchCenterX + kHeaderIconTapSize / 2 &&
+         y >= kHeaderIconCenterY - kHeaderIconTapSize / 2 && y < kHeaderIconCenterY + kHeaderIconTapSize / 2;
 }
 
 bool optionsAt(const int x, const int y) {
