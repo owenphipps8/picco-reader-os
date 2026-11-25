@@ -300,7 +300,9 @@ class Wiring(unittest.TestCase):
         self.assertIn("t.seriesId < 0", core_cpp)
 
     def test_empty_series_tab_has_its_own_message(self):
-        self.assertIn("activeTab == SERIES_TAB ? tr(STR_PICCO_NO_SERIES) : tr(STR_PICCO_NO_UNREAD)", ACT_CPP)
+        # Phase C added a third message for the Downloaded tab; the Series and Unread messages are unchanged.
+        self.assertRegex(ACT_CPP, r"activeTab == SERIES_TAB\s*\? tr\(STR_PICCO_NO_SERIES\)")
+        self.assertRegex(ACT_CPP, r": tr\(STR_PICCO_NO_UNREAD\);")
         self.assertRegex(ENGLISH, r'(?m)^STR_PICCO_NO_SERIES: "No series found"$')
 
     def test_stack_tap_never_opens_a_book(self):

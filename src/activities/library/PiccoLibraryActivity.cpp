@@ -13,6 +13,7 @@
 #include <Xtc.h>
 
 #include <algorithm>
+#include <utility>
 #include <variant>
 
 #include "CrossPointSettings.h"
@@ -25,6 +26,7 @@
 #include "PiccoSearchActivity.h"
 #include "PiccoSeriesActivity.h"
 #include "activities/ActivityResult.h"
+#include "util/ArrivalStore.h"
 #include "util/BookProgress.h"
 #include "util/SeriesStore.h"
 
@@ -58,7 +60,10 @@ bool PiccoLibraryActivity::rebuildIndexIfNeeded() {
   const bool cardChanged = scanned && (!library::loadSavedFingerprint(saved) || saved != now);
   const bool rebuildNeeded = cardChanged || library::isLibraryIndexDirty() || !index.open(library::libraryIndexPath()) ||
                              index.header().metadataEnabled != readMetadata;
-  if (!rebuildNeeded) return true;
+  if (!rebuildNeeded) {
+    ArrivalStore::update(index, scanned ? &now : nullptr);
+    return true;
+  }
   index.close();
   GUI.drawPopup(renderer, tr(STR_LIBRARY_REBUILDING));
   library::BuildStats stats;
@@ -71,6 +76,7 @@ bool PiccoLibraryActivity::rebuildIndexIfNeeded() {
     LOG_ERR("LIB", "cannot open library index");
     return false;
   }
+  ArrivalStore::update(index, scanned ? &now : nullptr);
   return true;
 }
 
@@ -90,6 +96,8 @@ void PiccoLibraryActivity::resetDerivedLists() {
   selected = 0;
   unreadBuilt = false;
   unreadRows.clear();
+  downloadedBuilt = false;
+  downloadedRows.clear();
   seriesBuilt = false;
   groups = series::Groups{};
   finishedBySeries.clear();
@@ -135,6 +143,7 @@ bool PiccoLibraryActivity::rebuildIndexNow() {
   const bool built = library::buildLibraryIndex("/", stats, SETTINGS.libraryUseMetadata != 0);
   if (built && scanned) library::saveFingerprint(now);
   const bool opened = built && index.open(library::libraryIndexPath());
+  if (opened) ArrivalStore::update(index, scanned ? &now : nullptr);
   resetDerivedLists();
   return opened;
 }
@@ -253,6 +262,7 @@ void PiccoLibraryActivity::onExit() {
 int PiccoLibraryActivity::visibleCount() const {
   if (activeTab == ALL_TAB) return bookCount();
   if (activeTab == UNREAD_TAB) return static_cast<int>(unreadRows.size());
+  if (activeTab == DOWNLOADED_TAB) return static_cast<int>(downloadedRows.size());
   if (activeTab == SERIES_TAB) return static_cast<int>(groups.tiles.size());
   return 0;
 }
@@ -269,6 +279,9 @@ int PiccoLibraryActivity::rowAt(const int position) const {
   }
   if (activeTab == UNREAD_TAB) {
     return position >= 0 && position < static_cast<int>(unreadRows.size()) ? unreadRows[position] : -1;
+  }
+  if (activeTab == DOWNLOADED_TAB) {
+    return position >= 0 && position < static_cast<int>(downloadedRows.size()) ? downloadedRows[position] : -1;
   }
   return position;
 }
@@ -294,6 +307,34 @@ void PiccoLibraryActivity::buildUnreadRows() {
       lastPercent = percent;
     }
   }
+}
+
+void PiccoLibraryActivity::buildDownloadedRows() {
+  downloadedRows.clear();
+  downloadedBuilt = true;
+  const int total = bookCount();
+  if (total == 0) return;
+  const Rect popup = GUI.drawPopup(renderer, tr(STR_PICCO_CHECKING_BOOKS));
+  GUI.fillPopupProgress(renderer, popup, 0);
+  std::vector<std::pair<uint32_t, uint16_t>> arrivals;  // arrival number, row
+  int lastPercent = 0;
+  for (int row = 0; row < total; ++row) {
+    const uint16_t ordinal = index.ordinalForRow(sortOrder, static_cast<uint16_t>(row));
+    library::ClixRecord record{};
+    uint64_t hash = 0;
+    if (ordinal != NO_ROW && index.readRecord(ordinal, record) && index.readPathHash(record, hash)) {
+      const uint32_t seq = ArrivalStore::seqOf(hash);
+      if (seq != 0) arrivals.emplace_back(seq, static_cast<uint16_t>(row));
+    }
+    const int percent = (row + 1) * 100 / total;
+    if (percent >= lastPercent + 10) {
+      GUI.fillPopupProgress(renderer, popup, percent);
+      lastPercent = percent;
+    }
+  }
+  std::sort(arrivals.begin(), arrivals.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+  downloadedRows.reserve(arrivals.size());
+  for (const auto& arrival : arrivals) downloadedRows.push_back(arrival.second);
 }
 
 void PiccoLibraryActivity::buildSeries() {
@@ -398,6 +439,7 @@ void PiccoLibraryActivity::selectTab(const int tab) {
   activeTab = tab;
   selected = 0;
   unreadBuilt = false;
+  downloadedBuilt = false;
   requestUpdate();
 }
 
@@ -544,13 +586,16 @@ void PiccoLibraryActivity::render(RenderLock&&) {
   std::vector<int> heights;  // thumb height per cell: stack covers are smaller than plain ones
   const char* message = nullptr;
   if (activeTab == UNREAD_TAB && index.isOpen() && !unreadBuilt) buildUnreadRows();
+  if (activeTab == DOWNLOADED_TAB && index.isOpen() && !downloadedBuilt) buildDownloadedRows();
   if (activeTab == SERIES_TAB && index.isOpen() && !seriesBuilt) buildSeries();
   if (!isListTab()) {
     message = tr(STR_PICCO_TAB_SOON);
   } else if (!index.isOpen() || bookCount() == 0) {
     message = tr(STR_LIBRARY_EMPTY);
   } else if (visibleCount() == 0) {
-    message = activeTab == SERIES_TAB ? tr(STR_PICCO_NO_SERIES) : tr(STR_PICCO_NO_UNREAD);
+    message = activeTab == SERIES_TAB       ? tr(STR_PICCO_NO_SERIES)
+              : activeTab == DOWNLOADED_TAB ? tr(STR_PICCO_NO_DOWNLOADED)
+                                            : tr(STR_PICCO_NO_UNREAD);
   } else {
     const int first = currentPage() * PiccoLibrary::kPageSize;
     const int count = cellsOnPage();
