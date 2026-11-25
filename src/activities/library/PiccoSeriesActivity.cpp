@@ -19,7 +19,10 @@
 
 PiccoSeriesActivity::PiccoSeriesActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
                                          std::string seriesName, std::vector<series::SeriesBook> books)
-    : Activity("PiccoSeries", renderer, mappedInput), seriesName(std::move(seriesName)), books(std::move(books)) {
+    : Activity("PiccoSeries", renderer, mappedInput),
+      seriesName(std::move(seriesName)),
+      books(std::move(books)),
+      actions(*this, renderer, mappedInput, [this](const PiccoBookActions::Change change, const std::string& path) { onBookChanged(change, path); }) {
   progress.assign(this->books.size(), -1);
   noCover.assign(this->books.size(), 0);
 }
@@ -75,7 +78,42 @@ void PiccoSeriesActivity::loadProgress() {
   }
 }
 
+void PiccoSeriesActivity::openActionsAt(const int position) {
+  if (position < 0 || position >= bookCount()) return;
+  const series::SeriesBook& book = books[static_cast<size_t>(position)];
+  PiccoBookDetails details;
+  details.path = book.path;
+  details.title = book.title;
+  details.author = book.author;
+  details.series = seriesName;
+  if (book.hasNumber) details.seriesNumberTenths = static_cast<int>(book.number * 10.0f + 0.5f);
+  details.fileSize = book.fileSize;
+  actions.open(details);
+}
+
+void PiccoSeriesActivity::onBookChanged(const PiccoBookActions::Change change, const std::string& path) {
+  if (change == PiccoBookActions::Change::ProgressMarked) {
+    progressLoaded = false;  // strips and the header count are read again on the next paint
+    requestUpdate(true);
+    return;
+  }
+  // Deleted: the Library owns the index, so hand the path back and leave; it rebuilds when it resumes.
+  deletedPath = path.empty() ? std::string("/") : path;
+  requestUpdate(true);
+}
+
 void PiccoSeriesActivity::loop() {
+  if (!deletedPath.empty()) {
+    ActivityResult result;
+    result.data = FilePathResult{deletedPath};
+    setResult(std::move(result));
+    finish();
+    return;
+  }
+  if (actions.isOpen()) {
+    actions.handleInput();
+    return;
+  }
   buttonNavigator.onNext([this] { moveSelection(+1); });
   buttonNavigator.onPrevious([this] { moveSelection(-1); });
 
@@ -92,6 +130,18 @@ void PiccoSeriesActivity::loop() {
   }
   if (swipe == MappedInputManager::SwipeDir::Right) {
     goToPage(currentPage() - 1);
+    return;
+  }
+
+  int pressX = 0;
+  int pressY = 0;
+  if (mappedInput.wasScreenLongPress(pressX, pressY)) {
+    const int cell = PiccoSeriesView::cellAt(pressX, pressY, cellsOnPage());
+    if (cell >= 0) openActionsAt(currentPage() * PiccoSeriesView::kPageSize + cell);
+    return;
+  }
+  if (mappedInput.wasLongPressed(MappedInputManager::Button::Confirm, 1000)) {
+    openActionsAt(selected);
     return;
   }
 
@@ -174,5 +224,6 @@ void PiccoSeriesActivity::render(RenderLock&&) {
   view.pageCount = pageCount();
   PiccoSeriesView::draw(renderer, view);
 
+  actions.draw();
   renderer.displayBuffer(HalDisplay::FAST_REFRESH);
 }

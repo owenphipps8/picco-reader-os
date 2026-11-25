@@ -13,6 +13,7 @@
 #include <Xtc.h>
 
 #include <algorithm>
+#include <variant>
 
 #include "CrossPointSettings.h"
 #include "HapticFeedback.h"
@@ -23,6 +24,7 @@
 #include "components/themes/picco/PiccoTheme.h"
 #include "PiccoSearchActivity.h"
 #include "PiccoSeriesActivity.h"
+#include "activities/ActivityResult.h"
 #include "util/BookProgress.h"
 #include "util/SeriesStore.h"
 
@@ -40,7 +42,9 @@ constexpr uint16_t NO_ROW = 0xFFFF;
 }  // namespace
 
 PiccoLibraryActivity::PiccoLibraryActivity(GfxRenderer& renderer, MappedInputManager& mappedInput)
-    : Activity("Library", renderer, mappedInput) {}
+    : Activity("Library", renderer, mappedInput),
+      actions(*this, renderer, mappedInput,
+              [this](const PiccoBookActions::Change change, const std::string&) { onBookChanged(change); }) {}
 
 bool PiccoLibraryActivity::rebuildIndexIfNeeded() {
   // Rebuild when the index is missing, invalid, or was built with the other metadata mode, as the list Library does.
@@ -121,7 +125,7 @@ void PiccoLibraryActivity::applySort(const uint8_t setting) {
   if (!SETTINGS.saveToFile()) LOG_ERR("LIB", "sort setting not saved");
 }
 
-void PiccoLibraryActivity::refreshLibrary() {
+bool PiccoLibraryActivity::rebuildIndexNow() {
   RenderLock lock(*this);
   index.close();
   GUI.drawPopup(renderer, tr(STR_LIBRARY_REBUILDING));
@@ -132,8 +136,68 @@ void PiccoLibraryActivity::refreshLibrary() {
   if (built && scanned) library::saveFingerprint(now);
   const bool opened = built && index.open(library::libraryIndexPath());
   resetDerivedLists();
+  return opened;
+}
+
+void PiccoLibraryActivity::refreshLibrary() {
+  const bool opened = rebuildIndexNow();
+  RenderLock lock(*this);
   GUI.drawPopup(renderer, opened ? tr(STR_LIBRARY_REBUILD_DONE) : tr(STR_LIBRARY_REBUILD_FAILED));
   delay(800);
+}
+
+bool PiccoLibraryActivity::buildDetails(const int row, PiccoBookDetails& details) {
+  RenderLock lock(*this);
+  const uint16_t ordinal = index.ordinalForRow(sortOrder, static_cast<uint16_t>(row));
+  if (ordinal == NO_ROW) return false;
+  library::ClixRecord record{};
+  if (!index.readRecord(ordinal, record)) return false;
+  if (!index.readTitle(record, details.title) || details.title.empty()) index.readName(record, details.title);
+  if (details.title.empty()) details.title = tr(STR_LIBRARY_UNKNOWN_TITLE);
+  index.readAuthor(record, details.author);
+  if (!index.readPath(record, details.path) || details.path.empty()) return false;
+  details.fileSize = record.fileSize;
+  // Series comes from the sidecar when the book has an entry; a library never opened on the Series tab has none yet.
+  std::vector<series::Entry> entries;
+  uint64_t pathHash = 0;
+  if (SeriesStore::load(entries, false) && index.readPathHash(record, pathHash)) {
+    const series::Entry* entry = series::find(entries, pathHash, record.fileSize, record.modificationTime);
+    if (entry != nullptr && !entry->name.empty()) {
+      details.series = entry->name;
+      if (entry->hasNumber) details.seriesNumberTenths = static_cast<int>(entry->number * 10.0f + 0.5f);
+    }
+  }
+  return true;
+}
+
+void PiccoLibraryActivity::fillBookExtras(const int row, series::SeriesBook& book) {
+  const uint16_t ordinal = index.ordinalForRow(sortOrder, static_cast<uint16_t>(row));
+  if (ordinal == NO_ROW) return;
+  library::ClixRecord record{};
+  if (!index.readRecord(ordinal, record)) return;
+  index.readAuthor(record, book.author);
+  book.fileSize = record.fileSize;
+}
+
+void PiccoLibraryActivity::openActionsAt(const int position) {
+  if (!isListTab() || position < 0 || position >= visibleCount()) return;
+  const series::Tile* tile = tileAt(position);
+  if (tile != nullptr && tile->seriesId >= 0) return;  // a stack is not a book
+  PiccoBookDetails details;
+  if (!buildDetails(rowAt(position), details)) return;
+  actions.open(details);
+}
+
+void PiccoLibraryActivity::onBookChanged(const PiccoBookActions::Change change) {
+  if (change == PiccoBookActions::Change::Deleted) {
+    rebuildIndexNow();
+  } else {
+    // Marked read or unread: bars come from saved progress, and the Unread list depends on it.
+    std::fill(finishedBySeries.begin(), finishedBySeries.end(), -1);
+    unreadBuilt = false;
+    if (activeTab == UNREAD_TAB) selected = 0;
+  }
+  requestUpdate(true);
 }
 
 void PiccoLibraryActivity::activateMenuItem(const int item) {
@@ -266,6 +330,7 @@ void PiccoLibraryActivity::openStack(const series::Tile& tile) {
       if (!readBook(groups.members[i].row, book.title, book.path) || book.path.empty()) continue;
       book.hasNumber = groups.members[i].hasNumber;
       book.number = groups.members[i].number;
+      fillBookExtras(groups.members[i].row, book);
       members.push_back(std::move(book));
     }
   }
@@ -276,7 +341,11 @@ void PiccoLibraryActivity::openStack(const series::Tile& tile) {
   // Back from the series screen lands here with the stack still selected. A finished book changes the stack's bar, so
   // the cached counts are dropped and the result handler triggers a repaint.
   startActivityForResult(makeUniqueNoThrow<PiccoSeriesActivity>(renderer, mappedInput, name, std::move(members)),
-                         [this](const ActivityResult&) { std::fill(finishedBySeries.begin(), finishedBySeries.end(), -1); });
+                         [this](const ActivityResult& result) {
+                           std::fill(finishedBySeries.begin(), finishedBySeries.end(), -1);
+                           // A book was deleted on the series screen (it hands its path back): rebuild from the card.
+                           if (std::holds_alternative<FilePathResult>(result.data)) rebuildIndexNow();
+                         });
 }
 
 int PiccoLibraryActivity::finishedBooksIn(const int32_t seriesId) {
@@ -389,6 +458,22 @@ std::string PiccoLibraryActivity::thumbFor(const std::string& bookPath, const bo
 void PiccoLibraryActivity::loop() {
   if (menuOpen) {
     handleMenuInput();
+    return;
+  }
+  if (actions.isOpen()) {
+    actions.handleInput();
+    return;
+  }
+  // Long-press a cover, or hold Confirm on the selected one: the book actions card.
+  int pressX = 0;
+  int pressY = 0;
+  if (mappedInput.wasScreenLongPress(pressX, pressY)) {
+    const int cell = PiccoLibrary::cellAt(pressX, pressY, cellsOnPage());
+    if (cell >= 0) openActionsAt(currentPage() * PiccoLibrary::kPageSize + cell);
+    return;
+  }
+  if (mappedInput.wasLongPressed(MappedInputManager::Button::Confirm, 1000)) {
+    openActionsAt(selected);
     return;
   }
   buttonNavigator.onNext([this] { moveSelection(+1); });
@@ -533,6 +618,7 @@ void PiccoLibraryActivity::render(RenderLock&&) {
     menu.selected = menuSelected;
     PiccoSortMenu::draw(renderer, menu);
   }
+  actions.draw();
 
   renderer.displayBuffer(HalDisplay::FAST_REFRESH);
 }

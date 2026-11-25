@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "PiccoBookActions.h"
 #include "activities/Activity.h"
 #include "components/themes/picco/PiccoLibrary.h"
 #include "util/ButtonNavigator.h"
@@ -43,6 +44,15 @@ class PiccoLibraryActivity final : public Activity {
   bool rebuildIndexIfNeeded();
   // Menu (header options icon): sort order, Refresh Library, Cancel.
   void openMenu();
+  // Book actions card (long-press or Confirm hold on a book); stacks have none.
+  void openActionsAt(int position);
+  void onBookChanged(PiccoBookActions::Change change);
+  // Fills author and file size of a series member from the index row.
+  void fillBookExtras(int row, series::SeriesBook& book);
+  // Fills the card details for an index row: author, size and series.
+  bool buildDetails(int row, PiccoBookDetails& details);
+  // Rebuilds the index from the card and resets every list derived from it.
+  bool rebuildIndexNow();
   void openSearch();
   void closeMenu();
   void handleMenuInput();
@@ -92,4 +102,5 @@ class PiccoLibraryActivity final : public Activity {
   bool seriesBuilt = false;
   std::vector<int16_t> finishedBySeries;  // -1 not counted yet
   bool lockNextConfirmRelease = false;
+  PiccoBookActions actions;
 };

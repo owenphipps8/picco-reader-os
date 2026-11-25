@@ -88,6 +88,8 @@ struct SeriesBook {
   std::string path;
   bool hasNumber = false;
   float number = 0.0f;
+  std::string author;  // for the book actions card and Book Info
+  uint64_t fileSize = 0;
 };
 
 // Series order: numbered books by number, then unnumbered books; ties and the unnumbered group go by title

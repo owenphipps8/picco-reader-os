@@ -9,6 +9,8 @@
 
 #include <algorithm>
 
+#include "FinishedStore.h"
+
 namespace {
 uint32_t readLe32(const uint8_t* p) {
   return uint32_t(p[0]) | (uint32_t(p[1]) << 8) | (uint32_t(p[2]) << 16) | (uint32_t(p[3]) << 24);
@@ -16,6 +18,8 @@ uint32_t readLe32(const uint8_t* p) {
 }  // namespace
 
 int loadBookProgress(const std::string& path) {
+  // Marked as read from the Library menu: finished, whatever the reader saved.
+  if (FinishedStore::isFinished(path)) return 100;
   uint8_t data[10]{};
   if (FsHelpers::hasReflowableBookExtension(path)) {
     // Metadata objects exceed the stack budget; only the featured book is loaded, once per entry.
@@ -59,6 +63,7 @@ int loadBookProgress(const std::string& path) {
 }
 
 bool hasReadingStarted(const std::string& path) {
+  if (FinishedStore::isFinished(path)) return true;
   uint8_t data[10]{};
   if (FsHelpers::hasReflowableBookExtension(path)) {
     auto epub = makeUniqueNoThrow<Epub>(path, "/.crosspoint");

@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "PiccoBookActions.h"
 #include "activities/Activity.h"
 #include "components/themes/picco/PiccoSeriesView.h"
 #include "util/ButtonNavigator.h"
@@ -31,6 +32,9 @@ class PiccoSeriesActivity final : public Activity {
   void goToPage(int page);
   void openBookAt(int position);
   void loadProgress();
+  // Book actions card: long-press or Confirm hold on a book.
+  void openActionsAt(int position);
+  void onBookChanged(PiccoBookActions::Change change, const std::string& path);
 
   std::string seriesName;
   std::vector<series::SeriesBook> books;
@@ -41,4 +45,7 @@ class PiccoSeriesActivity final : public Activity {
   int selected = 0;
   ButtonNavigator buttonNavigator;
   bool lockNextConfirmRelease = false;
+  PiccoBookActions actions;
+  // A book was deleted from here: the Library must rebuild its index, so leave on the next loop.
+  std::string deletedPath;
 };

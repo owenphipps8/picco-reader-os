@@ -176,7 +176,11 @@ class Wiring(unittest.TestCase):
         for token in ["selected = 0", "unreadBuilt = false", "seriesBuilt = false", "noCoverRows.clear()",
                       "finishedBySeries.clear()"]:
             self.assertIn(token, body)
-        self.assertIn("resetDerivedLists()", ACT_CPP[ACT_CPP.index("void PiccoLibraryActivity::refreshLibrary"):])
+        # A5 moved the rebuild into rebuildIndexNow(), which refreshLibrary() calls.
+        rebuild = ACT_CPP[ACT_CPP.index("bool PiccoLibraryActivity::rebuildIndexNow"):]
+        self.assertIn("resetDerivedLists()", rebuild[:rebuild.index("\n}\n")])
+        refresh = ACT_CPP[ACT_CPP.index("void PiccoLibraryActivity::refreshLibrary"):]
+        self.assertIn("rebuildIndexNow()", refresh[:refresh.index("\n}\n")])
 
     def test_menu_input_is_handled_before_anything_else_in_loop(self):
         loop = ACT_CPP[ACT_CPP.index("void PiccoLibraryActivity::loop()"):]
