@@ -389,6 +389,7 @@ void EpubReaderActivity::openPiccoReaderMenu() {
                                                 static_cast<int>(CLIPPINGS.clippingCount()), currentPageBookmarked,
                                                 undoPosition.valid),
       [this](const ActivityResult& result) {
+        loadCachedBookmarks();  // the menu can rename or delete bookmarks
         const auto& menu = std::get<MenuResult>(result.data);
         if (SETTINGS.orientation != menu.orientation) {
           applyOrientation(menu.orientation);
@@ -1512,6 +1513,42 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction 
     }
     case EpubReaderMenuActivity::MenuAction::OPEN_LEGACY_MENU: {
       openLegacyReaderMenu();
+      break;
+    }
+    case EpubReaderMenuActivity::MenuAction::JUMP_BOOKMARK: {
+      // Same target resolution as the Bookmarks screen: the exact text offset when the bookmark has one.
+      std::vector<BookmarkEntry> list;
+      BookmarkFile::load(epub->getPath(), list);
+      if (menuResultArg < 0 || menuResultArg >= static_cast<int>(list.size())) break;
+      const BookmarkEntry& bookmark = list[menuResultArg];
+      ProgressChangeResult target{};
+      target.xpath = bookmark.xpath;
+      target.percentage = bookmark.percentage;
+      target.hasSavedProgress = true;
+      target.hasVisibleTextOffset = bookmark.hasVisibleTextOffset;
+      target.visibleTextOffset = bookmark.visibleTextOffset;
+      target.spineIndex = bookmark.computedSpineIndex;
+      if (bookmark.computedChapterPageCount > 0 && bookmark.computedChapterProgress < bookmark.computedChapterPageCount &&
+          bookmark.computedSpineIndex < epub->getSpineItemsCount()) {
+        target.page = bookmark.computedChapterProgress;
+        target.totalPages = bookmark.computedChapterPageCount;
+      }
+      recordUndoPosition(target.spineIndex);
+      applyProgressChange(target);
+      break;
+    }
+    case EpubReaderMenuActivity::MenuAction::JUMP_HIGHLIGHT: {
+      const Clipping* clipping = CLIPPINGS.clippingAt(static_cast<size_t>(std::max(menuResultArg, 0)));
+      if (menuResultArg < 0 || !clipping) break;
+      ProgressChangeResult target{};
+      target.spineIndex = clipping->spineIndex;
+      target.page = clipping->startPage;
+      if (clipping->startOffset != UINT32_MAX) {
+        target.hasVisibleTextOffset = true;
+        target.visibleTextOffset = clipping->startOffset;
+      }
+      recordUndoPosition(target.spineIndex);
+      applyProgressChange(target);
       break;
     }
   }

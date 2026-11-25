@@ -45,4 +45,18 @@ inline bool shouldRecordJump(const bool hasCurrent, const int currentSpine, cons
   return currentSpine != targetSpine || currentPage != targetPage;
 }
 
+// Selection after the list shrank to `countAfter` entries: it stays on the same index, or on the new last entry.
+inline int selectionAfterRemoval(const int selected, const int countAfter) {
+  if (countAfter <= 0) return 0;
+  if (selected < 0) return 0;
+  return selected >= countAfter ? countAfter - 1 : selected;
+}
+
+// Tabs: 0 Chapters, 1 Bookmarks, 2 Highlights.
+constexpr int kTabCount = 3;
+inline int clampTab(const int tab) { return tab < 0 ? 0 : tab >= kTabCount ? kTabCount - 1 : tab; }
+
+// Which row the long-press actions offer. Bookmarks can be renamed; highlights only opened or deleted.
+inline int actionCount(const int tab) { return tab == 1 ? 3 : tab == 2 ? 2 : 0; }
+
 }  // namespace readermenu

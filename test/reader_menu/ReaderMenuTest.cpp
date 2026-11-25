@@ -39,6 +39,12 @@ int main() {
   CHECK(shouldRecordJump(true, 1, 2, 0, 0) && shouldRecordJump(true, 2, 2, 3, 4) && !shouldRecordJump(true, 2, 2, 3, 3));
   UndoPosition undo;
   CHECK(!undo.valid && !undo.hasOffset);
+  // Selection after a removal.
+  CHECK(selectionAfterRemoval(2, 5) == 2 && selectionAfterRemoval(4, 4) == 3 && selectionAfterRemoval(4, 1) == 0);
+  CHECK(selectionAfterRemoval(0, 0) == 0 && selectionAfterRemoval(-3, 5) == 0 && selectionAfterRemoval(9, 0) == 0);
+  // Tabs and their actions.
+  CHECK(clampTab(-1) == 0 && clampTab(0) == 0 && clampTab(2) == 2 && clampTab(7) == 2);
+  CHECK(actionCount(0) == 0 && actionCount(1) == 3 && actionCount(2) == 2);
   if (failures == 0) std::printf("OK\n");
   return failures == 0 ? 0 : 1;
 }

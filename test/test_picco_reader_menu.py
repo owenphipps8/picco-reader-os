@@ -221,5 +221,88 @@ class Wiring(unittest.TestCase):
         self.assertLess(c("kBookmarkTop") + c("kBookmarkHeight"), c("kHeaderRuleY"))
 
 
+
+class SecondSlice(unittest.TestCase):
+    """Bookmarks and Highlights tabs inside the menu (slice R2)."""
+
+    def test_tabs_switch_inside_the_menu(self):
+        self.assertIn("setTab(hit.index)", ACT_CPP)
+        # The old hand-off to separate screens is gone.
+        self.assertNotIn("Action::BOOKMARKS", ACT_CPP)
+        self.assertNotIn("Action::VIEW_CLIPPINGS", ACT_CPP)
+        self.assertIn("view.activeTab = tab;", ACT_CPP)
+
+    def test_list_count_per_tab(self):
+        m = re.search(r"int PiccoReaderMenuActivity::listCount\(\) const \{(.*?)\n\}", ACT_CPP, re.S)
+        body = m.group(1)
+        self.assertIn("case 1:", body)
+        self.assertIn("bookmarks.size()", body)
+        self.assertIn("highlightTotal()", body)
+        self.assertIn("tocCount()", body)
+        # Paging and selection use the active list, not the chapter list.
+        for fn in ("moveSelection", "goToPage"):
+            body = re.search(r"void PiccoReaderMenuActivity::%s\(.*?\{\s*const int total = (\w+)\(\);" % fn, ACT_CPP, re.S)
+            self.assertEqual(body.group(1), "listCount", fn)
+        self.assertNotIn("readermenu::pageCount(tocCount())", ACT_CPP)
+
+    def test_rows_per_tab(self):
+        self.assertRegex(ACT_CPP, r"if \(tab == 1\) \{\s*buildBookmarkRows\(first, count\);\s*\} else if \(tab == 2\) \{\s*buildHighlightRows")
+        self.assertIn("if (page == rowsPage && tab == rowsTab) return;", ACT_CPP)
+        # Bookmark: name, else the chapter title; highlight: quoted text. Both carry a book percent at the right.
+        self.assertIn("if (!bookmark.name.empty())", ACT_CPP)
+        self.assertIn("epub->getTocItem(toc).title", ACT_CPP)
+        self.assertIn('row.label = std::string("\\"") + preview + "\\""', ACT_CPP)
+        self.assertGreaterEqual(ACT_CPP.count("row.right = percent;"), 3)
+
+    def test_tap_jumps_and_long_press_actions(self):
+        self.assertIn("Action::JUMP_BOOKMARK), index", ACT_CPP)
+        self.assertIn("Action::JUMP_HIGHLIGHT), index", ACT_CPP)
+        self.assertIn("wasScreenLongPress(pressX, pressY)", ACT_CPP)
+        self.assertIn("wasLongPressed(MappedInputManager::Button::Confirm, kActionsHoldMs)", ACT_CPP)
+        self.assertIn("lockNextConfirmRelease = true;", ACT_CPP)
+        self.assertIn("STR_RENAME", ACT_CPP)
+        self.assertIn("STR_DELETE", ACT_CPP)
+        # The popup owns input before anything else.
+        loop = ACT_CPP[ACT_CPP.index("void PiccoReaderMenuActivity::loop()"):]
+        self.assertLess(loop.index("popup.handleInput"), loop.index("buttonNavigator.onNext"))
+
+    def test_rename_and_delete_persist(self):
+        remove = re.search(r"void PiccoReaderMenuActivity::removeEntry\(.*?\n\}\n", ACT_CPP, re.S).group(0)
+        self.assertRegex(remove, r"bookmarks\.erase\(bookmarks\.begin\(\) \+ listIndex\);\s*BookmarkFile::save\(epub->getPath\(\), bookmarks\);")
+        rename = re.search(r"void PiccoReaderMenuActivity::startRename\(.*?\n\}\n", ACT_CPP, re.S).group(0)
+        self.assertIn("BookmarkFile::save(epub->getPath(), bookmarks)", rename)
+        self.assertIn("CLIPPINGS.removeClippingAt(static_cast<size_t>(listIndex))", ACT_CPP)
+        self.assertIn("entry.synced = false;", ACT_CPP)  # a renamed bookmark uploads again
+        self.assertIn("entry.synced = previousSynced;", ACT_CPP)  # and a failed save restores it
+        self.assertIn("readermenu::selectionAfterRemoval(listIndex, listCount())", ACT_CPP)
+        self.assertIn("rowsPage = -1;", ACT_CPP)
+
+    def test_reader_handlers(self):
+        m = re.search(r"case EpubReaderMenuActivity::MenuAction::JUMP_BOOKMARK: \{(.*?)\n    case EpubReaderMenuActivity::MenuAction::JUMP_HIGHLIGHT: \{(.*?)\n    \}\n  \}\n\}", READER, re.S)
+        bookmark, highlight = m.group(1), m.group(2)
+        for body in (bookmark, highlight):
+            self.assertIn("recordUndoPosition(target.spineIndex);", body)
+            self.assertIn("applyProgressChange(target);", body)
+        self.assertIn("BookmarkFile::load(epub->getPath(), list);", bookmark)
+        self.assertIn("target.visibleTextOffset = bookmark.visibleTextOffset;", bookmark)
+        self.assertIn("target.visibleTextOffset = clipping->startOffset;", highlight)
+        self.assertIn("clipping->startOffset != UINT32_MAX", highlight)
+        # The reader refreshes its bookmark cache when the menu closes.
+        self.assertRegex(READER, r"loadCachedBookmarks\(\);  // the menu can rename or delete bookmarks")
+
+    def test_actions_exist(self):
+        self.assertRegex(MENU_H, r"JUMP_BOOKMARK,\s*JUMP_HIGHLIGHT")
+
+    def test_footer_strings(self):
+        for key in ("STR_PICCO_RMENU_FOOTER_BOOKMARKS", "STR_PICCO_RMENU_FOOTER_HIGHLIGHTS"):
+            self.assertRegex(ENGLISH, r"(?m)^%s: .*%%d.*%%d.*%%d" % key)
+        self.assertIn("tr(STR_NO_BOOKMARKS)", ACT_CPP)
+        self.assertIn("tr(STR_NO_CLIPPINGS)", ACT_CPP)
+
+    def test_no_forbidden_characters(self):
+        text = ACT_CPP + ACT_H + "\n".join(l for l in ENGLISH.splitlines() if "RMENU_FOOTER_" in l)
+        self.assertNotIn("\u2014", text)
+        self.assertNotIn("\u2013", text)
+
 if __name__ == "__main__":
     unittest.main()

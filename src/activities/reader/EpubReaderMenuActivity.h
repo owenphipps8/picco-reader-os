@@ -34,7 +34,9 @@ class EpubReaderMenuActivity final : public UiListActivity {
     // Picco reader menu only.
     JUMP_CHAPTER,
     UNDO_JUMP,
-    OPEN_LEGACY_MENU
+    OPEN_LEGACY_MENU,
+    JUMP_BOOKMARK,
+    JUMP_HIGHLIGHT
   };
 
   struct MenuItem {
