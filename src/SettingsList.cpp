@@ -239,6 +239,9 @@ void forEachBaseSetting(SettingVisitor visit, void* context) {
   emit(SettingInfo::Toggle(StrId::STR_FRONTLIGHT, &CrossPointSettings::frontlightOn, "frontlightOn"));
   // Picco Library sort order: persisted, hidden from the Settings screen (the Library menu owns it).
   emit(SettingInfo::Value(StrId::STR_PICCO_SORT_BY, &CrossPointSettings::piccoLibrarySort, {0, 5, 1}, "piccoLibrarySort"));
+  // Picco reading page chrome: persisted, hidden from the Settings screen (the reader's Theme panel will own them).
+  emit(SettingInfo::Value(StrId::STR_PICCO_TIME_LEFT, &CrossPointSettings::statusBarTimeLeft, {0, 1, 1}, "statusBarTimeLeft"));
+  emit(SettingInfo::Value(StrId::STR_PICCO_TIME_LEFT, &CrossPointSettings::piccoGestureMigrated, {0, 1, 1}, "piccoGestureMigrated"));
 
   // --- KOReader Sync (web-only, uses KOReaderCredentialStore) ---
   emit(SettingInfo::DynamicString(
@@ -355,7 +358,7 @@ void forEachBaseSetting(SettingVisitor visit, void* context) {
                          {StrId::STR_PROGRESS_BAR_THIN, StrId::STR_PROGRESS_BAR_MEDIUM, StrId::STR_PROGRESS_BAR_THICK},
                          "statusBarProgressBarThickness", StrId::STR_CUSTOMISE_STATUS_BAR));
   emit(SettingInfo::Enum(StrId::STR_TITLE, &CrossPointSettings::statusBarTitle,
-                         {StrId::STR_BOOK, StrId::STR_CHAPTER, StrId::STR_HIDE}, "statusBarTitle",
+                         {StrId::STR_BOOK, StrId::STR_CHAPTER, StrId::STR_HIDE, StrId::STR_PICCO_BOTH}, "statusBarTitle",
                          StrId::STR_CUSTOMISE_STATUS_BAR));
   emit(SettingInfo::Toggle(StrId::STR_BATTERY, &CrossPointSettings::statusBarBattery, "statusBarBattery",
                            StrId::STR_CUSTOMISE_STATUS_BAR));

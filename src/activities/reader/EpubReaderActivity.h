@@ -13,6 +13,8 @@
 #include "BookmarkEntry.h"
 #include "ChapterPosition.h"
 #include "ClipSelectionActivity.h"
+#include <ReaderMenuCore.h>
+
 #include "EpubReaderMenuActivity.h"
 #include "LinkNoteTitle.h"
 #include "ProgressMapper.h"
@@ -104,6 +106,8 @@ class EpubReaderActivity final : public ReaderActivity {
   int autoTurnOption = 0;  // current auto page-turn rate index (More panel)
   std::vector<EpubReaderMenuActivity::MenuItem> moreItems;
   EpubReaderMenuActivity::MenuAction selectedMenuAction = EpubReaderMenuActivity::MenuAction::SELECT_CHAPTER;
+  int menuResultArg = -1;                // argument of the Picco reader menu action being handled
+  readermenu::UndoPosition undoPosition;  // one level of Undo for jumps made from the Picco reader menu
 
   // Footnote support
   std::vector<FootnoteEntry> currentPageFootnotes;
@@ -179,6 +183,10 @@ class EpubReaderActivity final : public ReaderActivity {
   ChapterPosition chapterPosition() const;
   int bookPercentFor(const ChapterPosition& position) const;
   void openReaderMenu();
+  void openPiccoReaderMenu();
+  void openLegacyReaderMenu();
+  // Remembers where the reader is before a jump from the Picco reader menu, for its Undo button.
+  void recordUndoPosition(int targetSpineIndex);
   // Toolbar reader menu (see Overlay above).
   bool usesToolbarMenu() const;
   void openOverlay(Overlay target);

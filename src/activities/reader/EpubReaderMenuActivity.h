@@ -30,7 +30,11 @@ class EpubReaderMenuActivity final : public UiListActivity {
     GO_HOME,
     SYNC,
     DELETE_CACHE,
-    DICTIONARY
+    DICTIONARY,
+    // Picco reader menu only.
+    JUMP_CHAPTER,
+    UNDO_JUMP,
+    OPEN_LEGACY_MENU
   };
 
   struct MenuItem {

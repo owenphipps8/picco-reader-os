@@ -21,6 +21,7 @@ struct MenuResult {
   int action = -1;
   uint8_t orientation = 0;
   uint8_t pageTurnOption = 0;
+  int arg = -1;  // action argument: the TOC index of a chapter jump
 };
 
 struct ChapterResult {

@@ -164,7 +164,9 @@ class MatchesPrototype(unittest.TestCase):
         self.assertEqual(labels[:5], ["Library", "Folder", "Sync", "Apps", "Settings"])
         ours = [string_value("STR_LIBRARY"), string_value("STR_PICCO_FOLDER"), string_value("STR_PICCO_SYNC"),
                 string_value("STR_PICCO_APPS"), string_value("STR_SETTINGS_TITLE")]
-        self.assertEqual(ours, labels[:5])
+        # The owner chose "Plugins" over the mockup's "Apps": the button opens the plugin system, and the real Apps
+        # launcher is a later phase. Every other label still matches the prototype.
+        self.assertEqual(ours, labels[:3] + ["Plugins"] + labels[4:5])
 
 
 class Assets(unittest.TestCase):

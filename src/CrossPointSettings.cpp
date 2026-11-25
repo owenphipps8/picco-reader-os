@@ -230,6 +230,15 @@ bool CrossPointSettings::fromJson(JsonVariantConst doc) {
     }
   }
 
+  // Picco: page turns by tap and swipe, once. Saved settings from earlier firmware keep swipe only otherwise.
+  if (piccoGestureMigrated == 0) {
+    touchReaderControls = TOUCH_READER_ON;
+    pageTurnGesture = TAP_AND_SWIPE;
+    previousPageGesture = TAP_AND_SWIPE;
+    piccoGestureMigrated = 1;
+    needsResave = true;
+  }
+
   if (doc["sleepTimeoutMinutes"].isNull() && !doc["sleepTimeout"].isNull()) {
     const uint8_t legacyValue =
         clamp(doc["sleepTimeout"] | (uint8_t)SLEEP_10_MIN, SLEEP_TIMEOUT_COUNT, (uint8_t)SLEEP_10_MIN);
@@ -332,6 +341,7 @@ bool CrossPointSettings::fromJson(JsonVariantConst doc) {
 CrossPointSettings::StatusBarSpec CrossPointSettings::statusBarSpec() const {
   StatusBarSpec spec;
   spec.showChapterPageCount = statusBarChapterPageCount != 0;
+  spec.showTimeLeft = statusBarTimeLeft != 0;
   spec.showBookProgressPercent = statusBarBookProgressPercentage != 0;
   spec.titleMode = statusBarTitle;
   spec.showBattery = statusBarBattery != 0;

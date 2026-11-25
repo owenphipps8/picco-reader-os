@@ -48,6 +48,8 @@
 #include "ReaderLineSpacing.h"
 #include "ReaderToolbarUi.h"
 #include "ReaderUtils.h"
+#include "components/themes/picco/PiccoReaderChrome.h"
+#include "PiccoReaderMenuActivity.h"
 #include "RecentBooksStore.h"
 #include "SdCardFont.h"
 #include "SdCardFontSystem.h"
@@ -370,6 +372,52 @@ void EpubReaderActivity::openReaderMenu() {
     requestUpdate();
     return;
   }
+  if (PiccoReaderChrome::active()) {
+    openPiccoReaderMenu();
+    return;
+  }
+  openLegacyReaderMenu();
+}
+
+void EpubReaderActivity::openPiccoReaderMenu() {
+  const int tocIndex = currentTocIndex();
+  startActivityForResult(
+      std::make_unique<PiccoReaderMenuActivity>(renderer, mappedInput, epub, tocIndex,
+                                                static_cast<int>(cachedBookmarks.size()),
+                                                static_cast<int>(CLIPPINGS.clippingCount()), currentPageBookmarked,
+                                                undoPosition.valid),
+      [this](const ActivityResult& result) {
+        const auto& menu = std::get<MenuResult>(result.data);
+        if (SETTINGS.orientation != menu.orientation) {
+          applyOrientation(menu.orientation);
+        }
+        toggleAutoPageTurn(menu.pageTurnOption);
+        if (result.isCancelled) return;
+        const auto action = static_cast<EpubReaderMenuActivity::MenuAction>(menu.action);
+        menuResultArg = menu.arg;
+        onReaderMenuConfirm(action);
+        // The Add/Remove button flips in place: the menu comes back showing the new state.
+        if (action == EpubReaderMenuActivity::MenuAction::TOGGLE_BOOKMARK) openReaderMenu();
+      });
+}
+
+void EpubReaderActivity::recordUndoPosition(const int targetSpineIndex) {
+  if (!section) return;
+  const int page = section->currentPage;
+  if (!readermenu::shouldRecordJump(true, currentSpineIndex, targetSpineIndex, page, 0)) return;
+  undoPosition = {};
+  undoPosition.valid = true;
+  undoPosition.spineIndex = currentSpineIndex;
+  undoPosition.page = page;
+  if (page >= 0 && page < section->pageCount) {
+    if (const auto offset = section->getVisibleTextOffsetForPage(static_cast<uint16_t>(page))) {
+      undoPosition.hasOffset = true;
+      undoPosition.offset = *offset;
+    }
+  }
+}
+
+void EpubReaderActivity::openLegacyReaderMenu() {
   // Child screens (chapter list, text settings) release the section to free its
   // pagination buffers; chapterPosition() covers that with the cached position.
   const ChapterPosition position = chapterPosition();
@@ -591,7 +639,7 @@ void EpubReaderActivity::startClipSelection(const int initialX, const int initia
 
   int marginTop, marginRight, marginBottom, marginLeft;
   renderer.getOrientedViewableTRBL(&marginTop, &marginRight, &marginBottom, &marginLeft);
-  marginTop += SETTINGS.screenMargin;
+  marginTop = PiccoReaderChrome::topMargin(marginTop + SETTINGS.screenMargin);
   marginLeft += SETTINGS.screenMargin;
 
   std::string chapterTitle;
@@ -663,7 +711,8 @@ void EpubReaderActivity::startClipSelection(const int initialX, const int initia
         vocabulary.seriesIndex = vocabularyMetadata->seriesIndex;
       }
       auto lookup = makeUniqueNoThrow<DictionaryWordSelectActivity>(
-          renderer, mappedInput, std::move(page), left + SETTINGS.screenMargin, top + SETTINGS.screenMargin,
+          renderer, mappedInput, std::move(page), left + SETTINGS.screenMargin,
+          PiccoReaderChrome::topMargin(top + SETTINGS.screenMargin),
           clipping.text, std::move(vocabulary));
       if (!lookup) {
         LOG_ERR("CLIP", "OOM: dictionary lookup activity");
@@ -711,7 +760,7 @@ void EpubReaderActivity::openFootnoteSelect(const bool reopenMenuOnCancel) {
   int orientedMarginTop, orientedMarginRight, orientedMarginBottom, orientedMarginLeft;
   renderer.getOrientedViewableTRBL(&orientedMarginTop, &orientedMarginRight, &orientedMarginBottom,
                                    &orientedMarginLeft);
-  orientedMarginTop += SETTINGS.screenMargin;
+  orientedMarginTop = PiccoReaderChrome::topMargin(orientedMarginTop + SETTINGS.screenMargin);
   orientedMarginLeft += SETTINGS.screenMargin;
   auto selector = makeUniqueNoThrow<EpubReaderFootnoteSelectActivity>(renderer, mappedInput, std::move(page),
                                                                       orientedMarginLeft, orientedMarginTop);
@@ -1390,6 +1439,34 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction 
       addBookmark();
       break;
     }
+    case EpubReaderMenuActivity::MenuAction::JUMP_CHAPTER: {
+      const auto toc = epub->getTocItem(menuResultArg);
+      if (toc.spineIndex < 0) break;
+      RenderLock lock;
+      recordUndoPosition(toc.spineIndex);
+      clearDeferredReposition();
+      currentSpineIndex = toc.spineIndex;
+      pendingAnchor = toc.anchor;
+      nextPageNumber = 0;
+      section.reset();
+      requestUpdate();
+      break;
+    }
+    case EpubReaderMenuActivity::MenuAction::UNDO_JUMP: {
+      if (!undoPosition.valid) break;
+      ProgressChangeResult back{};
+      back.spineIndex = undoPosition.spineIndex;
+      back.page = undoPosition.page;
+      back.hasVisibleTextOffset = undoPosition.hasOffset;
+      back.visibleTextOffset = undoPosition.offset;
+      undoPosition = {};
+      applyProgressChange(back);
+      break;
+    }
+    case EpubReaderMenuActivity::MenuAction::OPEN_LEGACY_MENU: {
+      openLegacyReaderMenu();
+      break;
+    }
   }
 }
 
@@ -1740,13 +1817,16 @@ void EpubReaderActivity::renderBook() {
   int orientedMarginTop, orientedMarginRight, orientedMarginBottom, orientedMarginLeft;
   renderer.getOrientedViewableTRBL(&orientedMarginTop, &orientedMarginRight, &orientedMarginBottom,
                                    &orientedMarginLeft);
-  orientedMarginTop += SETTINGS.screenMargin;
+  orientedMarginTop = PiccoReaderChrome::topMargin(orientedMarginTop + SETTINGS.screenMargin);
   orientedMarginLeft += SETTINGS.screenMargin;
   orientedMarginRight += SETTINGS.screenMargin;
 
   const uint8_t statusBarHeight = UITheme::getReaderStatusBarHeight();
 
-  if (automaticPageTurnActive &&
+  if (PiccoReaderChrome::active()) {
+    // The Picco footer has its own reserve: header band above, footer below (PiccoReaderChrome).
+    orientedMarginBottom = PiccoReaderChrome::bottomMargin(orientedMarginBottom + SETTINGS.screenMargin);
+  } else if (automaticPageTurnActive &&
       (statusBarHeight == 0 || statusBarHeight == UITheme::getInstance().getProgressBarHeight())) {
     orientedMarginBottom +=
         SETTINGS.screenMargin + statusBarHeight + UITheme::getInstance().getMetrics().statusBarVerticalMargin;
@@ -2452,7 +2532,8 @@ int EpubReaderActivity::clippingAtPoint(const Page& page, const int x, const int
       if (width <= 0) continue;
       const uint16_t index = wordIndex++;
       const Rect rect =
-          clippingWordRect(renderer, fontId, line, i, top + SETTINGS.screenMargin, left + SETTINGS.screenMargin, width);
+          clippingWordRect(renderer, fontId, line, i, PiccoReaderChrome::topMargin(top + SETTINGS.screenMargin),
+                           left + SETTINGS.screenMargin, width);
       if (x < rect.x || x >= rect.x + rect.width || y < rect.y || y >= rect.y + rect.height) continue;
       const auto range = block->wordSourceRange(i);
       for (size_t j = 0; j < CLIPPINGS.clippingCount(); ++j) {
@@ -2580,7 +2661,8 @@ void EpubReaderActivity::renderStatusBar() const {
     if (statusBarHeight == 0 || statusBarHeight == UITheme::getInstance().getProgressBarHeight()) {
       textYOffset += UITheme::getInstance().getMetrics().statusBarVerticalMargin;
     }
-  } else if (sb.titleMode == CrossPointSettings::STATUS_BAR_TITLE::CHAPTER_TITLE) {
+  } else if (sb.titleMode == CrossPointSettings::STATUS_BAR_TITLE::CHAPTER_TITLE ||
+             sb.titleMode == CrossPointSettings::STATUS_BAR_TITLE::BOTH_TITLES) {
     // The lookup reads book.bin; a page render draws the bar several times.
     if (statusTitleSpine != currentSpineIndex && epub) {
       const int tocIndex = epub->getTocIndexForSpineIndex(currentSpineIndex);
@@ -2592,6 +2674,32 @@ void EpubReaderActivity::renderStatusBar() const {
     title = epub ? epub->getTitle() : "";
   }
 
+  if (PiccoReaderChrome::active()) {
+    // Picco reading page: header with book and chapter, footer with page, percentage and bar. A link or auto turn note
+    // takes the chapter's place in the header while it lasts.
+    const bool noteShown = note != bleturner::LinkNote::None || automaticPageTurnActive;
+    const std::string bookTitle = epub ? epub->getTitle() : std::string{};
+    std::string headerLeft;
+    std::string headerRight;
+    if (sb.titleMode == CrossPointSettings::STATUS_BAR_TITLE::BOTH_TITLES) {
+      headerLeft = bookTitle;
+      headerRight = noteShown ? title : currentChapterTitle();
+    } else if (sb.titleMode == CrossPointSettings::STATUS_BAR_TITLE::CHAPTER_TITLE) {
+      headerLeft = noteShown ? title : currentChapterTitle();
+    } else if (sb.titleMode == CrossPointSettings::STATUS_BAR_TITLE::BOOK_TITLE) {
+      headerLeft = bookTitle;
+      if (noteShown) headerRight = title;
+    }
+    PiccoReaderChrome::drawHeader(renderer, headerLeft, headerRight, currentPageBookmarked);
+    PiccoReaderChrome::Footer footer;
+    footer.chapter = currentSpineIndex;
+    footer.page = currentPage;
+    footer.pageCount = static_cast<int>(pageCount + 0.5f);
+    footer.pageCountEstimated = section ? section->isBuilding() : false;
+    footer.percentTenths = static_cast<int>(bookProgress * 10.0f + 0.5f);
+    PiccoReaderChrome::drawFooter(renderer, footer);
+    return;
+  }
   GUI.drawStatusBar(renderer, bookProgress, currentPage, pageCount, title, 0, textYOffset, true, currentPageBookmarked,
                     section ? section->isBuilding() : false);
 }
