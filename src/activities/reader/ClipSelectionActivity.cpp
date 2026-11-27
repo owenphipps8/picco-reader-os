@@ -118,6 +118,11 @@ void ClipSelectionActivity::onEnter() {
     }
     selected = rangeStart = hit;
     ignoreInitialTouch = true;
+    if (mode == Mode::Popup) {
+      // Long-press on a word goes straight to the dictionary popup: confirm that single word as a lookup.
+      confirmSelection(ClippingResult::Action::Lookup);
+      return;
+    }
   }
   requestUpdate();
 }
@@ -429,6 +434,10 @@ void ClipSelectionActivity::confirmSelection(const ClippingResult::Action action
   result.endWordIndex = words[last].pageWordIndex;
   result.wordCount = static_cast<uint16_t>(last - first + 1);
   result.cursorAtStart = selected < rangeStart;
+  result.boxX = words[first].x;
+  result.boxY = static_cast<int16_t>(words[first].y + textOffset());
+  result.boxW = words[first].width;
+  result.boxH = words[first].height;
   result.startOffset = UINT32_MAX;
   result.endOffset = 0;
   for (int i = first; i <= last; ++i) {

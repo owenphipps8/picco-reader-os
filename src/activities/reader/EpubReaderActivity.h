@@ -219,6 +219,10 @@ class EpubReaderActivity final : public ReaderActivity {
   void startClipSelection(int initialX = -1, int initialY = -1,
                           ClipSelectionActivity::Mode mode = ClipSelectionActivity::Mode::Clip);
   int clippingAtPoint(const Page& page, int x, int y) const;
+  // Stores a clipping chosen in the selection or the dictionary popup, exports it, and attaches the popup note.
+  void commitClipping(const ClippingResult& clipping, uint16_t spineIndex, int pageNumber, uint16_t pageCount,
+                      uint32_t layoutSignature, const std::string& bookTitle, const std::string& author,
+                      const std::string& chapterTitle);
   void openClippings();
   void applyProgressChange(const ProgressChangeResult& progress);
   bool launchKOReaderSync();

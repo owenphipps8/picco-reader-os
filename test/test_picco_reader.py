@@ -200,7 +200,7 @@ class Wiring(unittest.TestCase):
     def test_every_top_margin_site_uses_the_chrome(self):
         # Every place the reader derives the page's top edge must include the header band, or taps, highlights and
         # the lookup would land a band's height away from the text.
-        self.assertEqual(EPUB.count("PiccoReaderChrome::topMargin("), 5)
+        self.assertEqual(EPUB.count("PiccoReaderChrome::topMargin("), 6)  # six with the dictionary popup page
         self.assertNotRegex(EPUB, r"orientedMarginTop \+= SETTINGS\.screenMargin")
         self.assertNotRegex(EPUB, r"marginTop \+= SETTINGS\.screenMargin")
         for m in re.finditer(r"top \+ SETTINGS\.screenMargin", EPUB):

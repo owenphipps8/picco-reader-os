@@ -14,11 +14,13 @@
 #include <I18n.h>
 #include <Memory.h>
 #include <PNGdec.h>
+#include <SystemScreensCore.h>
 #include <Xtc.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <functional>
 #include <limits>
@@ -28,9 +30,12 @@
 #include "CrossPointState.h"
 #include "activities/reader/ReaderUtils.h"
 #include "components/UITheme.h"
+#include "components/themes/picco/PiccoSystemScreensView.h"
+#include "components/themes/picco/PiccoTheme.h"
 #include "fontIds.h"
 #include "images/Logo120.h"
 #include "images/MoonIcon.h"
+#include "images/PiccoSleepBmp.h"
 
 namespace {
 // Metalio: B/W sleep images use the full 0xF7 waveform instead of HALF (two
@@ -684,8 +689,30 @@ void releaseSdFontCachesForDecode(const GfxRenderer& renderer) {
 
 }  // namespace
 
+void SleepActivity::renderLowBatteryScreen() const {
+  display.setInverted(false);
+  renderer.setOrientation(GfxRenderer::Orientation::Portrait);
+  renderer.clearScreen();
+  GUI.drawHeader(renderer, Rect{0, 0, PiccoSystemScreensView::kScreenWidth, PiccoDesign::kStatusBarHeight}, nullptr);
+  char title[48];
+  std::snprintf(title, sizeof(title), tr(STR_PICCO_LOWBAT_TITLE), systemscreens::shownPercent(lowBatteryPercent));
+  PiccoSystemScreensView::LowBatteryText text;
+  text.title = title;
+  text.line1 = tr(STR_PICCO_LOWBAT_LINE1);
+  text.line2 = tr(STR_PICCO_LOWBAT_LINE2);
+  text.footer = tr(STR_PICCO_LOWBAT_SAVED);
+  PiccoSystemScreensView::drawLowBattery(renderer, text);
+  renderer.displayBuffer(kSleepClean);
+}
+
+void SleepActivity::drawSleepPillIfWanted() const {
+  if (pillWanted) PiccoSystemScreensView::drawSleepPill(renderer, tr(STR_PICCO_SLEEPING_PILL));
+}
+
 void SleepActivity::onEnter() {
   Activity::onEnter();
+
+  if (lowBatteryPercent >= 0) return renderLowBatteryScreen();
 
   const bool renderQuickResume =
       SETTINGS.sleepScreen == CrossPointSettings::SLEEP_SCREEN_MODE::QUICK_RESUME ||
@@ -826,7 +853,39 @@ void SleepActivity::renderCustomSleepScreen() const {
 // Sleep screens paint with kSleepClean (after the white clean in onEnter): HALF, not
 // the multi-flash GC waveform (0xF7) that FULL_REFRESH selects (#2471's blinking
 // complaint), except on Metalio.
+bool SleepActivity::renderPiccoSleepImage() const {
+  constexpr char kPath[] = "/.crosspoint/picco_sleep.bmp";
+  bool present = false;
+  {
+    HalFile existing;
+    present = Storage.openFileForRead("SLP", kPath, existing) && existing.size() == kPiccoSleepBmpSize;
+  }
+  if (!present) {
+    const std::string tmpPath = std::string(kPath) + ".tmp";
+    Storage.mkdir("/.crosspoint");
+    Storage.remove(tmpPath.c_str());
+    HalFile out;
+    bool ok = Storage.openFileForWrite("SLP", tmpPath, out);
+    if (ok) ok = out.write(kPiccoSleepBmp, kPiccoSleepBmpSize) == kPiccoSleepBmpSize;
+    if (out.isOpen()) ok = out.close() && ok;
+    if (ok) {
+      Storage.remove(kPath);
+      ok = Storage.rename(tmpPath.c_str(), kPath);
+    }
+    if (!ok) {
+      LOG_ERR("SLP", "Could not write the built-in sleep image");
+      Storage.remove(tmpPath.c_str());
+      return false;
+    }
+  }
+  return renderCustomSleepBmp(kPath);
+}
+
 void SleepActivity::renderDefaultSleepScreen() const {
+  // Picco: the built-in PiccoOS screen replaces the CrossPoint logo. The embedded BMP is written to the SD card once
+  // (again if its size changes with a new firmware) and drawn through the same path as a custom sleep image.
+  if (SETTINGS.uiTheme == CrossPointSettings::PICCO && renderPiccoSleepImage()) return;
+
   const auto pageWidth = renderer.getScreenWidth();
   const auto pageHeight = renderer.getScreenHeight();
 
@@ -869,6 +928,8 @@ void SleepActivity::renderBitmapSleepScreen(const Bitmap& bitmap, const bool pre
       SETTINGS.sleepScreenCoverFilter == CrossPointSettings::SLEEP_SCREEN_COVER_FILTER::INVERTED_BLACK_AND_WHITE) {
     renderer.invertScreen();
   }
+
+  drawSleepPillIfWanted();
 
   // Cover + Transparent: the B/W cover is the overlay's background; the overlay renderers redraw its gray planes.
   if (overlayCover == &bitmap) {
@@ -923,6 +984,7 @@ void SleepActivity::renderBitmapSleepScreen(const Bitmap& bitmap, const bool pre
         ready = false;
         break;
       }
+      drawSleepPillIfWanted();
       if (plane == GfxRenderer::GRAYSCALE_LSB)
         renderer.copyGrayscaleLsbBuffers();
       else
@@ -1101,7 +1163,10 @@ void SleepActivity::renderCoverSleepScreen() const {
     if (bitmap.parseHeaders() == BmpReaderError::Ok) {
       LOG_DBG("SLP", "Rendering sleep cover: %s", coverBmpPath.c_str());
       if (withOverlay) overlayCover = &bitmap;
+      // The pill goes on plain covers only (Cover and Cover + Custom), not under a transparent overlay.
+      pillWanted = !withOverlay && SETTINGS.uiTheme == CrossPointSettings::PICCO;
       renderBitmapSleepScreen(bitmap);
+      pillWanted = false;
       overlayCover = nullptr;
       return;
     }

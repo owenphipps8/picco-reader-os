@@ -32,6 +32,8 @@
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
 #include "DictionaryWordSelectActivity.h"
+#include "PiccoDictPopupActivity.h"
+#include "util/WordNotes.h"
 #include "EpubReaderBookmarksActivity.h"
 #include "EpubReaderChapterSelectionActivity.h"
 #include "EpubReaderClippingListActivity.h"
@@ -688,7 +690,7 @@ void EpubReaderActivity::startClipSelection(const int initialX, const int initia
     requestUpdate();
     return;
   }
-  startActivityForResult(std::move(activity), [this, spineIndex, pageNumber, pageCount, layoutSignature,
+  startActivityForResult(std::move(activity), [this, mode, spineIndex, pageNumber, pageCount, layoutSignature,
                                                bookTitle = std::move(bookTitle), author = std::move(author),
                                                chapterTitle = std::move(chapterTitle)](const ActivityResult& result) {
     if (result.isCancelled) {
@@ -742,6 +744,30 @@ void EpubReaderActivity::startClipSelection(const int initialX, const int initia
         vocabulary.series = vocabularyMetadata->series;
         vocabulary.seriesIndex = vocabularyMetadata->seriesIndex;
       }
+      if (mode == ClipSelectionActivity::Mode::Popup) {
+        const std::string popupBookTitle = vocabulary.title;
+        const std::string popupAuthor = vocabulary.author;
+        auto popup = makeUniqueNoThrow<PiccoDictPopupActivity>(
+            renderer, mappedInput, std::move(page), left + SETTINGS.screenMargin,
+            PiccoReaderChrome::topMargin(top + SETTINGS.screenMargin), clipping, std::move(vocabulary),
+            epub->getPath());
+        if (!popup) {
+          LOG_ERR("CLIP", "OOM: dictionary popup activity");
+          requestUpdate();
+          return;
+        }
+        startActivityForResult(std::move(popup), [this, spineIndex, pageNumber, pageCount, layoutSignature,
+                                                  popupBookTitle, popupAuthor,
+                                                  chapter = std::move(chapter)](const ActivityResult& popupResult) {
+          if (popupResult.isCancelled) {
+            requestUpdate();
+            return;
+          }
+          commitClipping(std::get<ClippingResult>(popupResult.data), spineIndex, pageNumber, pageCount,
+                         layoutSignature, popupBookTitle, popupAuthor, chapter);
+        });
+        return;
+      }
       auto lookup = makeUniqueNoThrow<DictionaryWordSelectActivity>(
           renderer, mappedInput, std::move(page), left + SETTINGS.screenMargin,
           PiccoReaderChrome::topMargin(top + SETTINGS.screenMargin),
@@ -760,23 +786,38 @@ void EpubReaderActivity::startClipSelection(const int initialX, const int initia
       });
       return;
     }
-    const uint16_t paragraphIndex =
-        section ? section->getParagraphIndexForPage(startPage).value_or(UINT16_MAX) : UINT16_MAX;
-    const auto addResult = CLIPPINGS.addClipping(
-        spineIndex, startPage, endPage, pageCount, clipping.startWordIndex, clipping.endWordIndex, clipping.wordCount,
-        chapterTitle.c_str(), paragraphIndex, clipping.text, layoutSignature, clipping.startOffset, clipping.endOffset);
-    bool exported = false;
-    if (addResult == ClippingStore::AddResult::Added) {
-      exported = ClippingsManager::saveClipping(bookTitle, author, chapterTitle, startPage + 1, clipping.text);
-    }
-    clippingMessage = addResult == ClippingStore::AddResult::LimitReached ? StrId::STR_CLIPPING_LIMIT_REACHED
-                      : exported                                          ? StrId::STR_CLIPPING_SAVED
-                      : addResult == ClippingStore::AddResult::Added      ? StrId::STR_CLIPPING_EXPORT_FAILED
-                                                                          : StrId::STR_CLIPPING_FAILED;
-    showClippingMessage = true;
-    clippingMessageTime = millis();
-    requestUpdate();
+    commitClipping(clipping, spineIndex, pageNumber, pageCount, layoutSignature, bookTitle, author, chapterTitle);
   });
+}
+
+void EpubReaderActivity::commitClipping(const ClippingResult& clipping, const uint16_t spineIndex,
+                                        const int pageNumber, const uint16_t pageCount,
+                                        const uint32_t layoutSignature, const std::string& bookTitle,
+                                        const std::string& author, const std::string& chapterTitle) {
+  const uint16_t startPage = static_cast<uint16_t>(pageNumber + clipping.startPageOffset);
+  const uint16_t endPage = static_cast<uint16_t>(pageNumber + clipping.endPageOffset);
+  const uint16_t paragraphIndex =
+      section ? section->getParagraphIndexForPage(startPage).value_or(UINT16_MAX) : UINT16_MAX;
+  const auto addResult = CLIPPINGS.addClipping(
+      spineIndex, startPage, endPage, pageCount, clipping.startWordIndex, clipping.endWordIndex, clipping.wordCount,
+      chapterTitle.c_str(), paragraphIndex, clipping.text, layoutSignature, clipping.startOffset, clipping.endOffset);
+  bool exported = false;
+  if (addResult == ClippingStore::AddResult::Added) {
+    exported = ClippingsManager::saveClipping(bookTitle, author, chapterTitle, startPage + 1, clipping.text);
+  }
+  clippingMessage = addResult == ClippingStore::AddResult::LimitReached ? StrId::STR_CLIPPING_LIMIT_REACHED
+                    : exported                                          ? StrId::STR_CLIPPING_SAVED
+                    : addResult == ClippingStore::AddResult::Added      ? StrId::STR_CLIPPING_EXPORT_FAILED
+                                                                        : StrId::STR_CLIPPING_FAILED;
+  showClippingMessage = true;
+  clippingMessageTime = millis();
+  requestUpdate();
+  if (!clipping.note.empty() && clipping.startOffset != UINT32_MAX && addResult != ClippingStore::AddResult::LimitReached &&
+      addResult != ClippingStore::AddResult::SaveFailed) {
+    if (!WordNotes::save(epub->getPath(), clipping.startOffset, clipping.endOffset, clipping.note)) {
+      LOG_ERR("NOTES", "Could not save the note");
+    }
+  }
 }
 
 void EpubReaderActivity::openFootnoteSelect(const bool reopenMenuOnCancel) {
@@ -952,7 +993,10 @@ void EpubReaderActivity::loop() {
   if (!atEndOfBook && SETTINGS.touchReaderControls && mappedInput.wasScreenLongPress(selectionX, selectionY)) {
     automaticPageTurnActive = false;
     pendingManualTurn = 0;
-    startClipSelection(selectionX, selectionY);
+    // Picco: a long-press on a word opens the dictionary popup instead of the free selection.
+    startClipSelection(selectionX, selectionY,
+                       SETTINGS.uiTheme == CrossPointSettings::PICCO ? ClipSelectionActivity::Mode::Popup
+                                                                     : ClipSelectionActivity::Mode::Clip);
     return;
   }
 

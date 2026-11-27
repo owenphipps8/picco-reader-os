@@ -20,6 +20,7 @@
 #include <TrustedTime.h>
 #include <VectorFontSupport.h>
 #include <QuickSettingsCore.h>
+#include <SystemScreensCore.h>
 #include <WiFi.h>
 #include <XteinkDetect.h>
 #include <builtinFonts/all.h>
@@ -46,6 +47,7 @@
 #include "WifiCredentialStore.h"
 #include "activities/Activity.h"
 #include "activities/ActivityManager.h"
+#include "activities/boot_sleep/SleepActivity.h"
 #include "activities/settings/SdFirmwareUpdateActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
@@ -1133,6 +1135,26 @@ void loop() {
   }
   const bool powerDoubleClickEnabled =
       CrossPointSettings::hasPowerDoubleClick() && SETTINGS.doublePwrBtn != CrossPointSettings::IGNORE;
+
+  // Battery Low: 5% or less off USB power for three checks in a row. enterDeepSleep() saves the reading position as it
+  // does for any sleep; SleepActivity shows the Battery Low screen when lowBatteryPercent is set.
+  {
+    static unsigned long lastLowCheck = 0;
+    static int lowStreak = 0;
+    if (millis() - lastLowCheck >= systemscreens::kLowCheckIntervalMs) {
+      lastLowCheck = millis();
+      uint16_t level = 0;
+      if (powerManager.readBatteryPercentage(level)) {
+        lowStreak = systemscreens::nextLowStreak(lowStreak, level, gpio.isUsbConnected());
+        if (systemscreens::shouldShutDown(lowStreak)) {
+          LOG_INF("BAT", "Battery low (%u%%), sleeping", static_cast<unsigned>(level));
+          SleepActivity::lowBatteryPercent = level;
+          enterDeepSleep();
+          return;
+        }
+      }
+    }
+  }
 
   const unsigned long sleepTimeoutMs = SETTINGS.getSleepTimeoutMs();
   if (sleepTimeoutMs > 0 && millis() - lastActivityTime >= sleepTimeoutMs) {

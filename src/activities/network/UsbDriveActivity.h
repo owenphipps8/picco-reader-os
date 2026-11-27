@@ -28,6 +28,8 @@ class UsbDriveActivity final : public Activity, private UiAppHost {
   static void driveScreen(UiScreen& screen, void* user);
   void buildDriveScreen(UiScreen& screen) const;
   void restartToHome();
+  int piccoScreen() const;
+  void renderPicco();
 
   State state = State::Unsupported;
   bool preparing = true;

@@ -3,11 +3,15 @@
 #include <Arduino.h>
 #include <HalStorage.h>
 #include <I18n.h>
+#include <SystemScreensCore.h>
 
+#include "CrossPointSettings.h"
 #include "MappedInputManager.h"
 #include "SdCardFontSystem.h"
 #include "SilentRestart.h"
 #include "components/UITheme.h"
+#include "components/themes/picco/PiccoSystemScreensView.h"
+#include "components/themes/picco/PiccoTheme.h"
 
 namespace fui = freeink::ui;
 
@@ -95,6 +99,20 @@ void UsbDriveActivity::loop() {
     return;
   }
 
+  // Picco: the on-screen Disconnect & Return button, Back and Confirm also end a connected session. restartToHome()
+  // soft-disconnects the host before it tears the drive down, as the host-suspend timeout does.
+  if (SETTINGS.uiTheme == CrossPointSettings::PICCO && !startFailed && !preparing &&
+      systemscreens::usbButtonVisible(piccoScreen())) {
+    int tx = 0;
+    int ty = 0;
+    const bool tapped = mappedInput.wasScreenTapped(tx, ty) && PiccoSystemScreensView::usbButtonHit(tx, ty);
+    if (tapped || mappedInput.wasPressed(MappedInputManager::Button::Back) ||
+        mappedInput.wasPressed(MappedInputManager::Button::Confirm) || mappedInput.wasHomeGesture()) {
+      restartToHome();
+      return;
+    }
+  }
+
   const bool canExitWithInput = state == State::WaitingForHost || startFailed;
   if (canExitWithInput && (mappedInput.wasPressed(MappedInputManager::Button::Back) ||
                            mappedInput.wasPressed(MappedInputManager::Button::Power) || mappedInput.wasHomeGesture())) {
@@ -108,7 +126,51 @@ void UsbDriveActivity::loop() {
   }
 }
 
+int UsbDriveActivity::piccoScreen() const {
+  if (preparing) return systemscreens::kUsbPreparing;
+  if (startFailed) return systemscreens::kUsbError;
+  switch (state) {
+    case State::WaitingForHost:
+      return systemscreens::kUsbWaiting;
+    case State::Connected:
+      return systemscreens::kUsbConnected;
+    default:
+      return systemscreens::kUsbError;
+  }
+}
+
+void UsbDriveActivity::renderPicco() {
+  renderer.clearScreen();
+  GUI.drawHeader(renderer, Rect{0, 0, PiccoSystemScreensView::kScreenWidth, PiccoDesign::kStatusBarHeight}, nullptr);
+  const int screen = piccoScreen();
+  PiccoSystemScreensView::UsbText text;
+  switch (screen) {
+    case systemscreens::kUsbConnected:
+      text.title = tr(STR_PICCO_USB_TITLE);
+      text.line1 = tr(STR_PICCO_USB_LINE1);
+      text.line2 = tr(STR_PICCO_USB_LINE2);
+      break;
+    case systemscreens::kUsbWaiting:
+      text.title = tr(STR_USB_DRIVE);
+      text.line1 = tr(STR_USB_DRIVE_WAITING);
+      text.line2 = tr(STR_USB_DRIVE_CONNECT_DELAY);
+      break;
+    case systemscreens::kUsbPreparing:
+      text.title = tr(STR_USB_DRIVE_PREPARING);
+      text.line1 = tr(STR_USB_DRIVE_WAITING);
+      break;
+    default:
+      text.title = startFailed ? tr(STR_USB_DRIVE_START_ERROR) : tr(STR_USB_DRIVE_ERROR);
+      break;
+  }
+  text.showButton = systemscreens::usbButtonVisible(screen);
+  text.button = tr(STR_PICCO_USB_DISCONNECT);
+  PiccoSystemScreensView::drawUsb(renderer, text);
+  renderer.displayBuffer();
+}
+
 void UsbDriveActivity::render(RenderLock&&) {
+  if (SETTINGS.uiTheme == CrossPointSettings::PICCO) return renderPicco();
   renderer.clearScreen();
 
   const auto& metrics = UITheme::getInstance().getMetrics();

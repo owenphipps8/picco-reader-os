@@ -54,6 +54,12 @@ struct ClippingResult {
   uint32_t endOffset = UINT32_MAX;
   // True when the cursor (not the anchor) was on the first word, i.e. the selection was extended leftwards.
   bool cursorAtStart = false;
+  // Screen box of the first selected word (dictionary popup), and the note text a popup Note action attaches.
+  int16_t boxX = 0;
+  int16_t boxY = 0;
+  int16_t boxW = 0;
+  int16_t boxH = 0;
+  std::string note;
 };
 
 struct ProgressChangeResult {
