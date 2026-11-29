@@ -241,8 +241,9 @@ class Wiring(unittest.TestCase):
     def test_item_order_matches_dock(self):
         enum = re.search(r"enum Item : int \{([^}]*)\}", HOME_H).group(1)
         names = [n.split("=")[0].strip() for n in enum.split(",")]
-        self.assertEqual(names[:6], ["ITEM_PRIMARY", "ITEM_LIBRARY", "ITEM_FOLDER", "ITEM_SYNC", "ITEM_APPS", "ITEM_SETTINGS"])
-        self.assertEqual(names[5 + 1], "ITEM_COUNT")
+        # The card, then the three previous-book covers (selectable only when shown), then the dock left to right.
+        self.assertEqual(names, ["ITEM_PRIMARY", "ITEM_RECENT_0", "ITEM_RECENT_1", "ITEM_RECENT_2", "ITEM_LIBRARY",
+                                 "ITEM_FOLDER", "ITEM_SYNC", "ITEM_APPS", "ITEM_SETTINGS", "ITEM_COUNT"])
 
     def test_home_activity_routes_picco_to_its_own_path(self):
         self.assertIn("piccoHome = SETTINGS.uiTheme == CrossPointSettings::PICCO;", ACT_CPP)

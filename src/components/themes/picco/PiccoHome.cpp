@@ -65,9 +65,9 @@ void drawDottedRule(const GfxRenderer& renderer, const int x, const int y, const
 
 const char* primaryLabel(const bool hasBook) { return hasBook ? tr(STR_PICCO_CONTINUE) : tr(STR_PICCO_OPEN_LIBRARY); }
 
-void drawCover(const GfxRenderer& renderer, const RecentBook* book) {
-  renderer.drawRect(kCoverX, kCoverY, kCoverWidth, kCoverHeight, 2, true);
-  const Rect slot{kCoverX + 2, kCoverY + 2, kCoverWidth - 4, kCoverHeight - 4};
+void drawCoverAt(const GfxRenderer& renderer, const RecentBook* book, const int x, const int y) {
+  renderer.drawRect(x, y, kCoverWidth, kCoverHeight, 2, true);
+  const Rect slot{x + 2, y + 2, kCoverWidth - 4, kCoverHeight - 4};
   bool drawn = false;
   if (book != nullptr && !book->coverBmpPath.empty()) {
     const std::string path = UITheme::getCoverThumbPath(book->coverBmpPath, kCoverHeight);
@@ -81,6 +81,10 @@ void drawCover(const GfxRenderer& renderer, const RecentBook* book) {
     }
   }
   if (!drawn) BaseTheme::drawCoverPlaceholder(renderer, slot);
+}
+
+void drawCover(const GfxRenderer& renderer, const RecentBook* book) {
+  drawCoverAt(renderer, book, kCoverX, kCoverY);
 }
 
 void drawCard(const GfxRenderer& renderer, const Content& content, const bool primarySelected) {
@@ -125,26 +129,50 @@ void drawCard(const GfxRenderer& renderer, const Content& content, const bool pr
              !primarySelected);
 }
 
-void drawActivity(const GfxRenderer& renderer, const Content& content) {
+// One previous book: cover, a progress bar under it (empty when the progress is unknown) and the percent below.
+void drawRecent(const GfxRenderer& renderer, const Content& content, const int slot, const bool selected) {
+  const int x = homerecents::coverX(slot);
+  const RecentBook* book = content.recents[slot];
+  if (book == nullptr) return;
+  if (selected) {
+    renderer.drawRoundedRect(x - 5, homerecents::kCoversTop - 5, homerecents::kCoverWidth + 10,
+                             homerecents::kTouchBottom - homerecents::kCoversTop + 10, 2, 10, true);
+  }
+  drawCoverAt(renderer, book, x, homerecents::kCoversTop);
+  renderer.drawRect(x, homerecents::kBarTop, homerecents::kCoverWidth, homerecents::kBarHeight,
+                    homerecents::kBarBorder, true);
+  const int inner = homerecents::kCoverWidth - 2 * homerecents::kBarBorder;
+  const int fill = homerecents::barFill(content.recentProgress[slot], inner);
+  if (fill > 0) {
+    renderer.fillRect(x + homerecents::kBarBorder, homerecents::kBarTop + homerecents::kBarBorder, fill,
+                      homerecents::kBarHeight - 2 * homerecents::kBarBorder, true);
+  }
+  if (content.recentProgress[slot] >= 0) {
+    char percent[8];
+    snprintf(percent, sizeof(percent), "%d%%", std::min(content.recentProgress[slot], 100));
+    drawCentered(renderer, kFontSub, x + homerecents::kCoverWidth / 2, homerecents::kPercentCenterY, percent);
+  }
+}
+
+void drawActivity(const GfxRenderer& renderer, const Content& content, const int selected) {
   drawDottedRule(renderer, kInsetX, kRuleY, kCardWidth);
   drawLineAt(renderer, kFontLabel, kInsetX, kActivityHeadingCenterY, tr(STR_PICCO_LIBRARY_ACTIVITY), true,
              EpdFontFamily::BOLD);
 
-  // Only lines with a real data source: the last book opened, and whether KOReader sync is set up.
-  int line = 0;
-  const int maxWidth = kCardWidth;
-  const auto drawRow = [&](const char* text) {
-    const std::string fitted = renderer.truncatedText(kFontLabel, text, maxWidth);
-    drawLineAt(renderer, kFontLabel, kInsetX, kActivityLineCenterY + line * kActivityLinePitch, fitted.c_str());
-    ++line;
+  const int covers = std::min(content.recentCount, homerecents::kCount);
+  for (int slot = 0; slot < covers; ++slot) drawRecent(renderer, content, slot, selected == ITEM_RECENT_0 + slot);
+
+  // Text lines only where there is a real data source: whether KOReader sync is set up, else a quiet placeholder.
+  // With covers showing, the sync line sits below them; without covers it takes the first line position.
+  const auto drawRow = [&](const char* text, const int centerY) {
+    const std::string fitted = renderer.truncatedText(kFontLabel, text, kCardWidth);
+    drawLineAt(renderer, kFontLabel, kInsetX, centerY, fitted.c_str());
   };
-  if (content.book != nullptr && !content.book->title.empty()) {
-    char buf[160];
-    snprintf(buf, sizeof(buf), tr(STR_PICCO_LAST_READ), content.book->title.c_str());
-    drawRow(buf);
+  if (content.koreaderSyncOn) {
+    drawRow(tr(STR_PICCO_KOREADER_SYNC_ON), covers > 0 ? homerecents::kSyncCenterY : kActivityLineCenterY);
+  } else if (covers == 0) {
+    drawRow(tr(STR_PICCO_NO_ACTIVITY), kActivityLineCenterY);
   }
-  if (content.koreaderSyncOn) drawRow(tr(STR_PICCO_KOREADER_SYNC_ON));
-  if (line == 0) drawRow(tr(STR_PICCO_NO_ACTIVITY));
 }
 
 void drawDock(const GfxRenderer& renderer, const int selected) {
@@ -177,7 +205,7 @@ Rect primaryButtonRect(const GfxRenderer& renderer, const bool hasBook) {
 
 void draw(const GfxRenderer& renderer, const Content& content, const int selected) {
   drawCard(renderer, content, selected == ITEM_PRIMARY);
-  drawActivity(renderer, content);
+  drawActivity(renderer, content, selected);
   drawDock(renderer, selected);
 }
 

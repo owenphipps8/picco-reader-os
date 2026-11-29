@@ -244,10 +244,13 @@ void HomeActivity::onEnter() {
 
   piccoHome = SETTINGS.uiTheme == CrossPointSettings::PICCO;
   if (piccoHome) {
-    // One card, one cover: only the most recent book is needed.
-    loadRecentBooks(1);
+    // The card takes the most recent book; the covers row takes the next ones.
+    loadRecentBooks(1 + homerecents::kCount);
     hasContinueReading = !recentBooks.empty();
     if (hasContinueReading) continueReadingProgress = loadBookProgress(recentBooks.front().path);
+    for (int slot = 0; slot < homerecents::coverCount(static_cast<int>(recentBooks.size())); ++slot) {
+      recentProgress[slot] = loadBookProgress(recentBooks[1 + slot].path);
+    }
     switch (initialMenuItem) {
       case HomeMenuItem::LIBRARY:
         selectorIndex = PiccoHome::ITEM_LIBRARY;
@@ -643,6 +646,13 @@ void HomeActivity::activatePiccoItem(const int item) {
         onLibraryOpen();
       }
       break;
+    case PiccoHome::ITEM_RECENT_0:
+    case PiccoHome::ITEM_RECENT_1:
+    case PiccoHome::ITEM_RECENT_2: {
+      const size_t book = 1 + static_cast<size_t>(item - PiccoHome::ITEM_RECENT_0);
+      if (book < recentBooks.size()) onRecentBookSelected(recentBooks[book].path);
+      break;
+    }
     case PiccoHome::ITEM_LIBRARY:
       onLibraryOpen();
       break;
@@ -666,12 +676,14 @@ void HomeActivity::activatePiccoItem(const int item) {
 }
 
 void HomeActivity::loopPicco() {
-  buttonNavigator.onNext([this] {
-    selectorIndex = ButtonNavigator::nextIndex(selectorIndex, PiccoHome::ITEM_COUNT);
+  const int shownCovers = homerecents::coverCount(static_cast<int>(recentBooks.size()));
+  buttonNavigator.onNext([this, shownCovers] {
+    selectorIndex = homerecents::stepItem(selectorIndex, 1, PiccoHome::ITEM_COUNT, PiccoHome::ITEM_RECENT_0, shownCovers);
     requestUpdate();
   });
-  buttonNavigator.onPrevious([this] {
-    selectorIndex = ButtonNavigator::previousIndex(selectorIndex, PiccoHome::ITEM_COUNT);
+  buttonNavigator.onPrevious([this, shownCovers] {
+    selectorIndex =
+        homerecents::stepItem(selectorIndex, -1, PiccoHome::ITEM_COUNT, PiccoHome::ITEM_RECENT_0, shownCovers);
     requestUpdate();
   });
 
@@ -702,6 +714,12 @@ void HomeActivity::loopPicco() {
                                               PiccoHome::kDockRuleY, PiccoHome::kScreenHeight,
                                               PiccoHome::kDockColumnWidth);
   if (handleTouch(dockTouch, PiccoHome::ITEM_LIBRARY + col)) return;
+
+  int slot = -1;
+  const auto coverTouch = mappedInput.colTouch(slot, homerecents::kInsetX, homerecents::kColumnStep, shownCovers,
+                                               homerecents::kCoversTop, homerecents::kTouchBottom,
+                                               homerecents::kCoverWidth);
+  if (handleTouch(coverTouch, PiccoHome::ITEM_RECENT_0 + slot)) return;
 
   const Rect button = PiccoHome::primaryButtonRect(renderer, hasContinueReading);
   int unused = -1;
@@ -734,6 +752,11 @@ void HomeActivity::renderPicco() {
   content.book = recentBooks.empty() ? nullptr : &recentBooks.front();
   content.progress = hasContinueReading ? continueReadingProgress : -1;
   content.koreaderSyncOn = KOREADER_STORE.hasCredentials();
+  content.recentCount = homerecents::coverCount(static_cast<int>(recentBooks.size()));
+  for (int slot = 0; slot < content.recentCount; ++slot) {
+    content.recents[slot] = &recentBooks[1 + slot];
+    content.recentProgress[slot] = recentProgress[slot];
+  }
   PiccoHome::draw(renderer, content, selectorIndex);
 
   renderer.displayBuffer(cleanInitialRefresh && !firstRenderDone ? HalDisplay::HALF_REFRESH : HalDisplay::FAST_REFRESH);

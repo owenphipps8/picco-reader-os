@@ -4,16 +4,30 @@
 
 #include <cstdint>
 
+#include <HomeRecentsCore.h>
+
 #include "RecentBooksStore.h"
 #include "components/themes/BaseTheme.h"
 
 // Picco Home screen (design/screenshots/02_home.png, design/prototype.html R.home): a Currently Reading card, a
-// short Library Activity list, and a five-icon dock. Layout constants come from the mockup, measured pixel for pixel,
+// row of the three previous books (cover, progress bar, percent), and a five-icon dock. The covers row is a
+// requested change to the mockup's text lines; its numbers live in lib/HomeRecents/HomeRecentsCore.h. Layout constants come from the mockup, measured pixel for pixel,
 // and tests/test_picco_home.py checks them against the image and the prototype CSS.
 namespace PiccoHome {
 
 // Flat selection order (prefixed: SETTINGS is a project macro), shared by drawing, touch and the rocker: the card button first, then the dock left to right.
-enum Item : int { ITEM_PRIMARY = 0, ITEM_LIBRARY, ITEM_FOLDER, ITEM_SYNC, ITEM_APPS, ITEM_SETTINGS, ITEM_COUNT };
+enum Item : int {
+  ITEM_PRIMARY = 0,
+  ITEM_RECENT_0,
+  ITEM_RECENT_1,
+  ITEM_RECENT_2,
+  ITEM_LIBRARY,
+  ITEM_FOLDER,
+  ITEM_SYNC,
+  ITEM_APPS,
+  ITEM_SETTINGS,
+  ITEM_COUNT
+};
 constexpr int kDockCount = 5;
 
 constexpr int kScreenWidth = 480;
@@ -61,6 +75,10 @@ struct Content {
   const RecentBook* book = nullptr;  // most recent book, or nullptr when there is none
   int progress = -1;                 // saved percentage, -1 when unknown
   bool koreaderSyncOn = false;       // KOReader credentials are configured
+  // Covers row: the books read before the card's book, newest first, with their saved percentage (-1 unknown).
+  const RecentBook* recents[homerecents::kCount] = {};
+  int recentProgress[homerecents::kCount] = {-1, -1, -1};
+  int recentCount = 0;
 };
 
 // Draws everything below the status strip. selected is an Item; negative selects nothing.

@@ -30,6 +30,8 @@ class HomeActivity final : public Activity {
   // Picco theme: dock-and-card Home drawn by PiccoHome, bypassing the cover grid and list paths below.
   bool piccoHome = false;
   int continueReadingProgress = -1;
+  // Picco covers row: saved percentage of recentBooks[1 + slot], -1 when unknown.
+  int recentProgress[3] = {-1, -1, -1};
   bool coverRendered = false;      // Track if cover has been rendered once
   bool coverBufferStored = false;  // Track if cover buffer is stored
   uint8_t* coverBuffer = nullptr;  // HomeActivity's own buffer for cover image
